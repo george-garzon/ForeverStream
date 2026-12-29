@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld("foreverstreamDesktop", {
   platform: process.platform,
   /** Pass "system", "light" or "dark" to change it. Resolves to the current one. */
   theme: (next) => ipcRenderer.invoke("theme", next),
-  pickFolder: () => ipcRenderer.invoke("pick-folder"),
+  /** Pass "downloads" when choosing where downloads go. */
+  pickFolder: (purpose) => ipcRenderer.invoke("pick-folder", purpose),
 });

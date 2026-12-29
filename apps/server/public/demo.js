@@ -183,6 +183,7 @@
           lastRunAt: iso(5 * H), lastOk: true, lastResult: "Up to date", running: false, folder: "sync/drive-highlights" },
       ] });
     }
+    if (p === "/api/twitch-login" && method === "GET") return json({ available: true, account: "nightowl_247", pending: null, message: "" });
     if (p === "/api/settings") return json(settings);
     if (p === "/api/onair") {
       if (method !== "GET") return json({ error: "Saving is off in the demo." }, 400);
@@ -203,7 +204,7 @@
         },
       });
     }
-    if (p === "/api/library") return json({ items, folders: ["/Users/you/Movies/OBS"], mediaDir: "/Users/you/Movies/ForeverStream", queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
+    if (p === "/api/library") return json({ items, folders: ["/Users/you/Movies/OBS"], mediaDir: "/Users/you/Movies/ForeverStream", downloadDir: "/Users/you/Movies/ForeverStream", queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));
     if (p === "/api/monetization") return json(monetization());
     if (p === "/api/users") return method === "GET" ? json({ users }) : json({ error: "Adding people is off in the demo." }, 400);

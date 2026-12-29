@@ -487,11 +487,29 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
   if (method !== "GET" || p === "/api/settings") need("editor");
   if (p === "/api/test/discord") need("owner");
 
+  // ---------- Sign in with Twitch ----------
+  if (p === "/api/twitch-login") {
+    need("editor");
+    if (method === "POST") {
+      try {
+        await ch.twitchLogin.begin();
+      } catch (err) {
+        throw new HttpError(502, `Couldn't start the Twitch sign-in: ${(err as Error).message}`);
+      }
+    }
+    if (method === "DELETE") await ch.twitchLogin.signOut();
+    if (["GET", "POST", "DELETE"].includes(method)) return send(res, 200, ch.twitchLogin.status());
+  }
+  if (p === "/api/twitch-login/cancel" && method === "POST") {
+    ch.twitchLogin.cancel();
+    return send(res, 200, ch.twitchLogin.status());
+  }
+
   if (p === "/api/settings") {
     if (method === "GET") return send(res, 200, settings.redacted());
     if (method === "PUT") {
       try {
-        settings.update(await readJson(req));
+        settings.update(ch.twitchLogin.protect(await readJson(req)));
       } catch (err) {
         throw new HttpError(400, (err as Error).message);
       }
@@ -502,6 +520,7 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     return send(res, 200, {
       items: library.items, queue: playlist.queue, jobs: library.jobs,
       folders: library.folders, mediaDir: library.allowFolders ? ch.mediaDir : undefined, scanning: library.scanning,
+      ...(library.allowFolders ? { downloadDir: library.downloadDir, downloadDirs: library.downloadDirs, downloadProblem: await library.downloadProblem() } : {}),
     });
   }
   if (p === "/api/library/scan" && method === "POST") return send(res, 200, await library.scan());
@@ -515,10 +534,25 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
         throw new HttpError(400, (err as Error).message);
       }
     } else {
-      if (!library.removeFolder(folder)) throw new HttpError(404, "Not found");
+      let removed;
+      try {
+        removed = library.removeFolder(folder);
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+      if (!removed) throw new HttpError(404, "Not found");
       playlist.refresh(streamer.now?.item.id);
     }
     return send(res, 200, { folders: library.folders });
+  }
+  if (p === "/api/library/downloads" && library.allowFolders && method === "PUT") {
+    need("owner");
+    try {
+      await library.setDownloads((await readJson(req)).path);
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+    return send(res, 200, { downloadDir: library.downloadDir, folders: library.folders });
   }
   if (p === "/api/library/bulk" && method === "POST") {
     const body = await readJson(req);
@@ -544,7 +578,7 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     const body = await readJson(req);
     if (typeof body.url !== "string") throw new HttpError(400, "url is required");
     try {
-      return send(res, 202, library.startImport(body.url));
+      return send(res, 202, await library.startImport(body.url));
     } catch (err) {
       throw new HttpError(400, (err as Error).message);
     }

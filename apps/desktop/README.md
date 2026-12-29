@@ -5,7 +5,7 @@ The ForeverStream server and dashboard in one app. It plays recordings straight 
 ## Use it
 
 1. On the **Library** tab, choose **Add a folder** and pick where your recordings are, for example the folder OBS records to. External drives work.
-2. On the **Destinations** tab, add your rerun channel and its stream key.
+2. On the **Destinations** tab, choose **Sign in with Twitch** and approve the code with your rerun account. For other platforms, or without signing in, add the channel and its stream key.
 3. Press **Start** on the Overview tab.
 
 - **New recordings** are added by themselves a minute or two after they finish.
@@ -14,7 +14,7 @@ The ForeverStream server and dashboard in one app. It plays recordings straight 
 - **After a restart:** turn on "Open when I sign in to Windows" in the tray menu and "Start streaming when ForeverStream opens" in Settings.
 - **Internet:** 24/7 at 4.5 Mbps sends about 50 GB a day to each destination. Check your plan's data cap.
 
-Settings are in `%APPDATA%\ForeverStream`, with logs in its `logs` folder. Downloads from links go to `Videos\ForeverStream`.
+Settings are in `%APPDATA%\ForeverStream`, with logs in its `logs` folder. Downloads go to `Videos\ForeverStream` (`Movies/ForeverStream` on a Mac). To use another folder or an external drive, choose **Change** next to "New downloads go here" on the **Library** tab.
 
 ## Build it
 
@@ -28,6 +28,13 @@ npm run dist --prefix apps/desktop   # writes apps/desktop/dist/ForeverStream-Se
 ```
 
 The first build downloads a pinned ffmpeg (about 115 MB) and checks its hash. To run a test copy with separate data, set `FOREVERSTREAM_USER_DATA` to an empty folder.
+
+### Sign in with Twitch
+
+The button needs a Twitch application, and stays hidden without one:
+
+1. At [dev.twitch.tv/console](https://dev.twitch.tv/console), register an application. Set **Client Type** to **Public** and the redirect URL to `http://localhost:3000` (it's required but not used).
+2. Put its Client ID in `TWITCH_CLIENT_ID` in `src/server.mjs`. It isn't a secret. To try one without editing the file, set the `TWITCH_CLIENT_ID` environment variable.
 
 ## How it works
 

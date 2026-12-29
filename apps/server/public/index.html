@@ -138,6 +138,7 @@
           <div id="folders" hidden>
             <p class="kicker">Folders on this computer</p>
             <ul class="sessions" id="folder-list"></ul>
+            <p class="error" id="download-problem" role="status"></p>
             <div class="row gap wrap-row">
               <button class="btn btn-primary" id="add-folder">Add a folder</button>
               <span class="muted small" id="scan-state" role="status"></span>
@@ -216,6 +217,12 @@
 
       <!-- Destinations -->
       <section data-panel="destinations" hidden>
+        <div class="card" id="twitch-login" hidden>
+          <h2>Twitch account</h2>
+          <p class="muted small" id="twitch-login-text"></p>
+          <div class="row gap wrap-row" id="twitch-login-actions"></div>
+          <p class="muted small" id="twitch-login-message" role="status"></p>
+        </div>
         <div class="card">
           <h2>Destinations</h2>
           <p class="muted small">ForeverStream encodes once and sends the stream to every enabled destination. Use a separate channel for reruns.</p>
@@ -280,9 +287,9 @@
             <h2>Twitch chat and alerts</h2>
             <div class="fields">
               <label class="check"><input type="checkbox" name="twitch.enabled" /> Connect to Twitch</label>
-              <label>Rerun channel login <input name="twitch.rerunChannel" autocomplete="off" /></label>
-              <label>Rerun channel OAuth token <input name="twitch.oauthToken" type="password" autocomplete="off" /><span class="hint">Scopes: chat:read chat:edit channel:manage:broadcast</span></label>
-              <label>Twitch app Client ID <input name="twitch.clientId" autocomplete="off" /></label>
+              <label data-twitch-manual>Rerun channel login <input name="twitch.rerunChannel" autocomplete="off" /></label>
+              <label data-twitch-manual>Rerun channel OAuth token <input name="twitch.oauthToken" type="password" autocomplete="off" /><span class="hint">Scopes: chat:read chat:edit channel:manage:broadcast</span></label>
+              <label data-twitch-manual>Twitch app Client ID <input name="twitch.clientId" autocomplete="off" /></label>
               <label>Your main channel login <input name="twitch.mainChannel" autocomplete="off" /></label>
               <label class="check"><input type="checkbox" name="twitch.liveAlerts" /> Post an alert when the main channel goes live</label>
               <label class="check"><input type="checkbox" name="twitch.commands" /> Answer chat commands</label>

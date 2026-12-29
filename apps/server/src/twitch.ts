@@ -170,6 +170,13 @@ export class Helix {
     };
   }
 
+  /** Only works for the account the token belongs to, with channel:read:stream_key. */
+  async streamKey(userId: string): Promise<string> {
+    const key = (await this.req("GET", `/streams/key?broadcaster_id=${encodeURIComponent(userId)}`))?.data?.[0]?.stream_key;
+    if (typeof key !== "string" || !key) throw new Error("Twitch sent no stream key");
+    return key;
+  }
+
   async setTitle(login: string, title: string): Promise<void> {
     const id = await this.userId(login);
     await this.req("PATCH", `/channels?broadcaster_id=${id}`, { title: title.slice(0, 140) });

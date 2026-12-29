@@ -75,9 +75,11 @@ async function main() {
     }
     return nativeTheme.themeSource;
   });
-  ipcMain.handle("pick-folder", async (event) => {
+  ipcMain.handle("pick-folder", async (event, purpose) => {
     if (!fromDashboard(event)) return null;
-    const res = await dialog.showOpenDialog(win, { title: "Choose a folder with your recordings", buttonLabel: "Add folder", properties: ["openDirectory"] });
+    const res = await dialog.showOpenDialog(win, purpose === "downloads"
+      ? { title: "Choose where downloads go", message: "Choose where downloads go", buttonLabel: "Save downloads here", properties: ["openDirectory", "createDirectory"] }
+      : { title: "Choose a folder with your recordings", buttonLabel: "Add folder", properties: ["openDirectory"] });
     return res.canceled ? null : res.filePaths[0];
   });
 

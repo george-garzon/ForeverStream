@@ -185,6 +185,43 @@ test("folders: videos play in place, removed ones stay away, and an unplugged dr
   assert.ok(existsSync(a), "files are never deleted");
 });
 
+test("downloads: go to a folder of their own, stay in the library when moved, and pause without the drive", async () => {
+  const f = folderLibrary();
+  const drive = path.join(f.root, "drive");
+  mkdirSync(drive);
+  writeFileSync(path.join(drive, "family.mp4"), "x");
+  let lib = f.open();
+  await assert.rejects(lib.setDownloads("relative"), /Choose/);
+  await assert.rejects(lib.setDownloads(path.join(f.root, "nope")), /can't be opened/);
+  await lib.setDownloads(drive);
+  const dir = path.join(drive, "ForeverStream", "media");
+  assert.equal(lib.downloadDir, dir);
+  await lib.setDownloads(dir);
+  assert.equal(lib.downloadDir, dir, "choosing it again doesn't nest");
+  mkdirSync(path.join(dir, "imports"));
+  writeFileSync(path.join(dir, "imports", "new.mp4"), "x");
+  await lib.scan();
+  assert.deepEqual(lib.items.map((i) => i.title), ["new"], "added at once, and the rest of the drive is left alone");
+  assert.equal(lib.placeOf(lib.items[0]), "imports/new.mp4");
+  assert.throws(() => lib.removeFolder(dir), /Downloads go to this folder/);
+
+  lib = f.open();
+  assert.equal(lib.downloadDir, dir, "the choice survives a restart");
+  renameSync(drive, drive + "-unplugged");
+  assert.match(await lib.downloadProblem(), /plugged in/);
+  await assert.rejects(lib.startImport("https://example.com/v"), /plugged in/);
+  assert.ok(!existsSync(drive), "the folder isn't made on the computer's own disk");
+  renameSync(drive + "-unplugged", drive);
+  assert.equal(await lib.downloadProblem(), null);
+
+  await lib.setDownloads(null);
+  assert.equal(lib.downloadDir, f.mediaDir);
+  await lib.scan();
+  assert.equal(lib.playable().length, 1, "earlier downloads still play");
+  assert.equal(lib.placeOf(lib.items[0]), "imports/new.mp4");
+  assert.ok(lib.removeFolder(dir));
+});
+
 test("folders: a recording in progress waits until it stops growing", async () => {
   const f = folderLibrary();
   // An hour-old modified time with a file that still grows is what Windows shows for an open recording.
@@ -326,6 +363,7 @@ test("every route checks roles, cookie requests need the header, and status leak
     assert.ok(!pub.includes("rtmp://"));
     // Folders elsewhere on the machine are for the desktop app only.
     assert.equal((await srv.call("POST", `/api/channels/${ch}/library/folders`, { ...T, body: { path: srv.root } })).status, 404);
+    assert.equal((await srv.call("PUT", `/api/channels/${ch}/library/downloads`, { ...T, body: { path: srv.root } })).status, 404);
     assert.equal((await srv.call("GET", `/api/channels/${ch}/library/aaaaaaaaaaaa/thumb`, T)).status, 404);
     // A file path as a destination is refused.
     assert.equal((await srv.call("PUT", `/api/channels/${ch}/settings`, { ...E, body: { destinations: [{ url: "file:///tmp/x.flv" }] } })).status, 400);

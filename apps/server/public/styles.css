@@ -39,6 +39,7 @@ section { display: grid; gap: 16px; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; height: 40px; padding: 0 16px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 14px var(--sans); cursor: pointer; transition: transform 160ms var(--ease), box-shadow 160ms var(--ease); }
 .btn:hover { transform: translateY(-1px); box-shadow: 0 6px 16px -8px rgba(0,0,0,.3); }
+a.btn { text-decoration: none; }
 .btn:active { transform: none; box-shadow: none; }
 .btn:disabled { opacity: .45; pointer-events: none; }
 .btn-primary { background: var(--ink); border-color: var(--ink); color: #fff; }
@@ -68,6 +69,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 #add-form input { flex: 1 1 320px; }
 .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 18px; margin-top: 16px; }
 .dest { border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; }
+.twitch-code { font: 600 22px/40px var(--sans); letter-spacing: .12em; font-variant-numeric: tabular-nums; user-select: all; }
 .block-card { border: 1px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; }
 .dest .fields { margin-top: 0; grid-template-columns: 1fr 2fr 1.5fr; }
 .dest .btn { justify-self: start; }

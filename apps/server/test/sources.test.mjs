@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SourceSync, platformUrl, localPathForKey, folderFor } from "../dist/sources.js";
@@ -14,11 +14,11 @@ function setup() {
   const mediaDir = path.join(root, "media", "chan");
   mkdirSync(dataDir, { recursive: true });
   mkdirSync(mediaDir, { recursive: true });
-  const env = { dataDir, mediaDir, ffmpeg: "ffmpeg", ffprobe: "ffprobe", ytdlp: "yt-dlp" };
+  const env = { dataDir, mediaDir, ffmpeg: "ffmpeg", ffprobe: "ffprobe", ytdlp: "yt-dlp", desktop: true };
   const library = new Library(env, "test");
   // No real videos here: count scans and pretend each file is a 60 s video.
   library.probe = async () => ({ durationSec: 60, date: null, title: null });
-  return { root, dataDir, mediaDir, library, sync: new SourceSync(dataDir, mediaDir, library, "test") };
+  return { root, dataDir, mediaDir, library, sync: new SourceSync(dataDir, library, "test") };
 }
 
 /** A fake tool that logs its arguments and runs a bit of shell. */
@@ -64,7 +64,7 @@ test("settings: validated on save, secrets masked and kept", () => {
   sync.replace([shown]);
   assert.equal(sync.sources[0].s3.secretAccessKey, "SK");
   // Saved to disk and read back by a fresh instance.
-  const again = new SourceSync(sync.dataDir ?? path.dirname(sync["file"]), "", null, "t");
+  const again = new SourceSync(sync.dataDir ?? path.dirname(sync["file"]), null, "t");
   assert.equal(again.sources[0].s3.secretAccessKey, "SK");
 });
 
@@ -119,6 +119,24 @@ test("yt-dlp errors are reported, and a missing yt-dlp says how to fix it", asyn
   assert.match(sync.sources[0].lastResult, /Could not run yt-dlp/);
 });
 
+test("stopping ends a download in progress, including what the tool started", { skip: process.platform === "win32" }, async () => {
+  const { root, sync } = setup();
+  const pidFile = path.join(root, "child.pid");
+  // Like the real yt-dlp app: a launcher that waits on a second process.
+  sync.ytdlp = fakeTool(root, "yt-dlp", `sleep 60 &\necho $! > "${pidFile}.tmp"; mv "${pidFile}.tmp" "${pidFile}"\nwait`);
+  sync.replace([{ kind: "platform", name: "Past", enabled: true, platform: "twitch", username: "MyName" }]);
+  sync.runNow(sync.sources[0].id);
+  while (!existsSync(pidFile)) await new Promise((r) => setTimeout(r, 20));
+  const pid = Number(readFileSync(pidFile, "utf8"));
+  process.kill(pid, 0); // running
+  sync.stop();
+  await sync.idle();
+  await new Promise((r) => setTimeout(r, 100));
+  assert.throws(() => process.kill(pid, 0), /ESRCH/);
+  assert.equal(sync.sources[0].lastRunAt, null, "a run cut short is tried again on the next start");
+  assert.equal(sync.sources[0].lastResult, "", "and isn't shown as an error");
+});
+
 test("S3 folder: lists, downloads only new videos, skips unsafe keys", async () => {
   const { sync, library, mediaDir } = setup();
   let gets = 0;
@@ -152,6 +170,22 @@ test("S3 folder: lists, downloads only new videos, skips unsafe keys", async () 
     await sync.idle();
     assert.equal(gets, 2, "files already here with the same size aren't downloaded again");
     assert.equal(sync.sources[0].lastResult, "Up to date");
+    // Moving downloads doesn't fetch everything again.
+    const drive = path.join(path.dirname(mediaDir), "drive");
+    mkdirSync(drive);
+    await library.setDownloads(drive);
+    files["streams/c.mp4"] = "CCC";
+    sync.runNow(sync.sources[0].id);
+    await sync.idle();
+    assert.equal(gets, 3, "only the new file");
+    assert.ok(existsSync(path.join(drive, "ForeverStream", "chan", "sync", "bucket", "c.mp4")));
+    // Without the drive nothing downloads, and it isn't counted as a check.
+    renameSync(drive, drive + "-unplugged");
+    sync.runNow(sync.sources[0].id);
+    await sync.idle();
+    assert.match(sync.sources[0].lastResult, /plugged in/);
+    assert.equal(sync.sources[0].lastRunAt, null);
+    assert.ok(!existsSync(drive));
   } finally {
     server.close();
   }

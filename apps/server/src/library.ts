@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, type Stats } from "node:fs";
-import { readdir, stat } from "node:fs/promises";
+import { access, constants, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Env } from "./config.js";
 import { logger } from "./log.js";
@@ -99,6 +99,10 @@ export class Library {
   jobs: ImportJob[] = [];
   /** Folders outside the media folder that belong to this channel. */
   folders: string[] = [];
+  /** Where new downloads go when it isn't the media folder (desktop app). */
+  private customDownloads: string | null = null;
+  /** Every folder downloads were ever sent to, so files in them are still known as downloads. */
+  private pastDownloads: string[] = [];
   /** Called after a scan added videos or changed which ones can play. */
   onScanChange: (() => void) | null = null;
   /** Files the user removed, by id, so automatic scans don't bring them back. */
@@ -129,7 +133,11 @@ export class Library {
       try {
         const saved = JSON.parse(readFileSync(this.foldersFile, "utf8"));
         this.removed = saved.removed ?? {};
-        if (env.desktop) this.folders = saved.folders ?? [];
+        if (env.desktop) {
+          this.folders = saved.folders ?? [];
+          this.customDownloads = saved.downloads ?? null;
+          this.pastDownloads = saved.pastDownloads ?? [];
+        }
       } catch (err) {
         this.log.error(`Could not read folders: ${(err as Error).message}`);
       }
@@ -242,7 +250,9 @@ export class Library {
         if (!existing && this.removed[id]) continue;
         const version = `${st.size}:${st.mtimeMs}`;
         if (auto && this.unreadable.get(file) === version) continue;
-        if ((auto || watched) && !this.settled(file, st)) {
+        // A scan asked for after a download finished adds it right away, wherever downloads go.
+        const mayGrow = watched && !isInside(this.downloadDir, file);
+        if ((auto || mayGrow) && !this.settled(file, st)) {
           waiting++;
           continue;
         }
@@ -321,6 +331,7 @@ export class Library {
   removeFolder(folder: unknown): boolean {
     const dir = this.folders.find((f) => f === folder);
     if (!dir) return false;
+    if (isInside(dir, this.downloadDir)) throw new Error("Downloads go to this folder. Choose another place for them first.");
     this.folders = this.folders.filter((f) => f !== dir);
     const gone = (file: string) => isInside(dir, file) && ![this.env.mediaDir, ...this.folders].some((root) => isInside(root, file));
     this.items = this.items.filter((i) => i.source.type !== "file" || !gone(this.inputFor(i)));
@@ -330,9 +341,73 @@ export class Library {
     return true;
   }
 
+  /** Where new downloads go: imports from links and automatic sources. */
+  get downloadDir(): string {
+    return this.customDownloads ?? this.env.mediaDir;
+  }
+
+  /** Every place downloads have gone, the current one first. */
+  get downloadDirs(): string[] {
+    return [...new Set([this.downloadDir, this.env.mediaDir, ...this.pastDownloads])];
+  }
+
+  /**
+   * Null when downloads can start. A missing folder is never created again here: with the drive unplugged,
+   * that could quietly fill the computer's own disk instead.
+   */
+  async downloadProblem(): Promise<string | null> {
+    if (!this.customDownloads) return null;
+    if ((await stat(this.customDownloads).catch(() => null))?.isDirectory()) return null;
+    return "Downloads are paused: the download folder can't be found. If it's on an external drive, check that it's plugged in.";
+  }
+
+  /**
+   * Sends new downloads to a folder of this channel's own inside the chosen one, so picking a whole drive doesn't
+   * put everything on it in the library. Null goes back to the media folder. Earlier downloads stay where they are.
+   */
+  async setDownloads(folder: unknown): Promise<void> {
+    let next: string | null = null;
+    if (folder !== null) {
+      if (typeof folder !== "string" || !path.isAbsolute(folder)) throw new Error("Choose a folder on this computer");
+      const picked = path.resolve(folder);
+      if (!(await stat(picked).catch(() => null))?.isDirectory()) throw new Error("That folder can't be opened");
+      const own = path.basename(this.env.mediaDir);
+      const base = path.basename(picked);
+      if (this.customDownloads && pathKey(picked) === pathKey(this.customDownloads)) next = picked;
+      else next = base === "ForeverStream" ? path.join(picked, own) : path.join(picked, "ForeverStream", own);
+      if (pathKey(next) === pathKey(this.env.mediaDir)) next = null;
+    }
+    if (next) {
+      try {
+        await mkdir(next, { recursive: true });
+        await access(next, constants.W_OK);
+      } catch {
+        throw new Error("ForeverStream can't save files in that folder. Choose another one.");
+      }
+      const dir = next;
+      // An ordinary folder of the channel from here on, so its videos stay when downloads move again.
+      if (![this.env.mediaDir, ...this.folders].some((root) => isInside(root, dir))) this.folders.push(dir);
+      if (!this.pastDownloads.includes(dir)) this.pastDownloads.push(dir);
+    }
+    this.customDownloads = next;
+    this.saveFolders();
+    this.log.info(`Downloads go to ${this.downloadDir}`);
+    this.scan({ auto: true }).catch((err) => this.log.error(`Scan failed: ${(err as Error).message}`));
+  }
+
+  /** A file's path inside the media or download folder it is in, such as "imports/a.mp4". Schedules and stats go by this. */
+  placeOf(item: LibraryItem): string {
+    if (item.source.type !== "file") return "";
+    const file = this.inputFor(item);
+    const root = this.downloadDirs.find((d) => isInside(d, file));
+    return (root ? path.relative(root, file) : item.source.path).replace(/\\/g, "/");
+  }
+
   private saveFolders(): void {
     const tmp = this.foldersFile + ".tmp";
-    writeFileSync(tmp, JSON.stringify({ folders: this.folders, removed: this.removed }, null, 2));
+    writeFileSync(tmp, JSON.stringify({
+      folders: this.folders, removed: this.removed, downloads: this.customDownloads, pastDownloads: this.pastDownloads,
+    }, null, 2));
     renameSync(tmp, this.foldersFile);
   }
 
@@ -362,16 +437,18 @@ export class Library {
   }
 
   /**
-   * Download a past broadcast (YouTube, Twitch VOD and anything yt-dlp supports) into media/imports,
+   * Download a past broadcast (YouTube, Twitch VOD and anything yt-dlp supports) into the download folder,
    * then scan it in. Runs in the background; progress is in `jobs`.
    */
-  startImport(url: string): ImportJob {
+  async startImport(url: string): Promise<ImportJob> {
     const parsed = new URL(url);
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only http and https links are supported");
+    const problem = await this.downloadProblem();
+    if (problem) throw new Error(problem);
     const job: ImportJob = { id: idFor(url + Date.now()), url, status: "running", message: "Starting download", startedAt: new Date().toISOString() };
     this.jobs.unshift(job);
     this.jobs = this.jobs.slice(0, 20);
-    const dir = path.join(this.env.mediaDir, "imports");
+    const dir = path.join(this.downloadDir, "imports");
     mkdirSync(dir, { recursive: true });
     const child = spawn(this.env.ytdlp, [
       "--no-playlist",

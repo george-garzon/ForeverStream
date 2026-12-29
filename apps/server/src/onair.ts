@@ -337,7 +337,7 @@ export class OnAir {
       this.lastBlockId = id;
       if (block) {
         const prefix = block.folder ? block.folder + "/" : "";
-        const filter = (i: LibraryItem) => !prefix || (i.source.type === "file" && i.source.path.replace(/\\/g, "/").startsWith(prefix));
+        const filter = (i: LibraryItem) => !prefix || (i.source.type === "file" && this.library.placeOf(i).startsWith(prefix));
         this.playlist.setBlock({ key: `${block.id}:${block.folder}:${block.order}`, filter, order: block.order || null });
         if (!first) this.log.info(`Schedule: ${block.name} is on now${block.folder ? ` (videos in ${block.folder})` : ""}`);
         if (block.cutIn && !first && this.streamer.state === "on-air" && !this.streamer.isLive) this.streamer.skip();

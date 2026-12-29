@@ -300,7 +300,9 @@ async function loadLibrary() {
 /** Where a video came from, for the filter: the folder it sits in, or a link. */
 function originOf(item) {
   if (item.source.type === "url") return "Link";
-  const parts = item.source.path.split(/[\\/]/);
+  const file = item.source.path;
+  const root = (library.downloadDirs || []).find((d) => file.startsWith(d) && /[\\/]/.test(file[d.length] || ""));
+  const parts = (root ? file.slice(root.length + 1) : file).split(/[\\/]/);
   if (parts[0] === "imports") return "Imported";
   if (parts[0] === "vods") return "Recorded";
   if (parts[0] === "sync" && parts.length > 2) return `Synced: ${parts[1]}`;
@@ -338,17 +340,44 @@ function renderOriginOptions() {
 
 function renderFolders() {
   $("#scan-state").textContent = library.scanning ? "Looking for videos…" : "";
+  const moved = library.downloadDir !== library.mediaDir;
+  $("#download-problem").textContent = library.downloadProblem || "";
   $("#folder-list").replaceChildren(
-    el("li", {}, el("span", { class: "path" }, library.mediaDir), el("span", { class: "muted" }, "Downloads go here")),
-    ...library.folders.map((folder) => el("li", {},
+    el("li", {},
+      el("span", { class: "path" }, library.downloadDir),
+      el("span", { class: "row gap wrap-row" },
+        el("span", { class: "muted" }, "New downloads go here"),
+        can("owner") ? el("button", { class: "btn btn-sm", onclick: async () => {
+          const folder = await window.foreverstreamDesktop?.pickFolder("downloads");
+          if (folder) setDownloads(folder);
+        } }, "Change") : "",
+        can("owner") && moved ? el("button", { class: "btn btn-sm", onclick: () => setDownloads(null) }, "Use the default") : "",
+      ),
+    ),
+    moved ? el("li", {}, el("span", { class: "path" }, library.mediaDir), el("span", { class: "muted" }, "Recordings and earlier downloads")) : "",
+    ...library.folders.filter((folder) => folder !== library.downloadDir).map((folder) => el("li", {},
       el("span", { class: "path" }, folder),
       el("button", { class: "btn btn-sm btn-danger", "aria-label": `Remove ${folder}`, onclick: async () => {
         if (!confirm(`Remove this folder and its videos from the library?\n\n${folder}\n\nThe files stay on your ${device}.`)) return;
-        await api(ch("/api/library/folders"), { method: "DELETE", body: { path: folder } });
-        loadLibrary();
+        $("#folder-error").textContent = "";
+        try {
+          await api(ch("/api/library/folders"), { method: "DELETE", body: { path: folder } });
+          loadLibrary();
+        } catch (err) {
+          $("#folder-error").textContent = err.message;
+        }
       } }, "Remove"),
     )),
   );
+}
+async function setDownloads(folder) {
+  $("#folder-error").textContent = "";
+  try {
+    await api(ch("/api/library/downloads"), { method: "PUT", body: { path: folder } });
+    loadLibrary();
+  } catch (err) {
+    $("#folder-error").textContent = err.message;
+  }
 }
 $("#add-folder").addEventListener("click", async () => {
   $("#folder-error").textContent = "";
@@ -473,7 +502,7 @@ function renderSources() {
     if (src.kind !== "rclone") fields.push(field(src.kind === "s3" ? "Most files per check" : "Keep the newest", () => src.maxItems, (v) => (src.maxItems = v), { type: "number", min: 1, max: 500 }));
     const status = src.lastRunAt
       ? `${src.running ? "Checking now. " : ""}Last checked ${new Date(src.lastRunAt).toLocaleString()}: ${src.lastResult}`
-      : src.running ? "Checking now." : "Not checked yet.";
+      : src.running ? "Checking now." : src.lastResult || "Not checked yet.";
     list.append(el("div", { class: "source" },
       el("div", { class: "row between wrap-row" },
         el("strong", {}, KIND_TEXT[src.kind] || src.kind),
@@ -582,6 +611,70 @@ $("#save-dest").addEventListener("click", async () => {
     $("#dest-saved").textContent = err.message;
   }
 });
+
+/* ---------- Sign in with Twitch ---------- */
+let twitchTimer = 0;
+let twitchWaiting = false;
+async function loadTwitchLogin(path = "/api/twitch-login", method = "GET") {
+  clearTimeout(twitchTimer);
+  const channel = channelId;
+  let s;
+  try {
+    s = await api(ch(path), { method });
+  } catch (err) {
+    if (channel !== channelId) return;
+    $("#twitch-login-message").textContent = err.message;
+    // Keep waiting for the approval through a short connection problem.
+    if (method === "GET" && twitchWaiting) twitchTimer = setTimeout(loadTwitchLogin, 5000);
+    return;
+  }
+  if (channel !== channelId) return;
+  const finished = twitchWaiting && !s.pending && s.account;
+  twitchWaiting = !!s.pending;
+  renderTwitchLogin(s);
+  if (s.pending) twitchTimer = setTimeout(loadTwitchLogin, 2000);
+  if (finished || method === "DELETE") await reloadAfterTwitch();
+}
+
+function renderTwitchLogin(s) {
+  $("#twitch-login").hidden = !s.available;
+  for (const label of $$("[data-twitch-manual]")) label.hidden = !!s.account;
+  const button = (text, path, method, cls = "btn") => el("button", {
+    class: cls, type: "button",
+    onclick: (e) => { e.currentTarget.disabled = true; loadTwitchLogin(path, method).finally(() => (e.target.disabled = false)); },
+  }, text);
+  const text = $("#twitch-login-text");
+  const actions = $("#twitch-login-actions");
+  if (s.pending) {
+    text.textContent = "Open Twitch and approve this code. Use the account your reruns should appear on, not your main channel.";
+    actions.replaceChildren(
+      el("strong", { class: "twitch-code" }, s.pending.userCode),
+      el("a", { class: "btn btn-primary", href: s.pending.url, target: "_blank", rel: "noopener noreferrer" }, "Open Twitch"),
+      button("Cancel", "/api/twitch-login/cancel", "POST"),
+    );
+  } else if (s.account) {
+    text.textContent = `Signed in as ${s.account}. Chat, titles and viewer counts use this account. If you sign out, the stream key stays below until you remove it.`;
+    actions.replaceChildren(button("Sign out", "/api/twitch-login", "DELETE"), button("Use another account", "/api/twitch-login", "POST"));
+  } else {
+    text.textContent = "Sign in with your rerun account. This fills in your stream key, replacing the one in your first Twitch destination, and turns on chat, titles and viewer counts.";
+    actions.replaceChildren(button("Sign in with Twitch", "/api/twitch-login", "POST", "btn btn-primary"));
+  }
+  $("#twitch-login-message").textContent = s.message;
+}
+
+/** Show what the login changed, without dropping other edits that aren't saved yet. */
+async function reloadAfterTwitch() {
+  settings = await api(ch("/api/settings"));
+  const unsaved = destDraft.filter((d) => !d.id && !(d.platform === "twitch" && !d.key));
+  destDraft = [...structuredClone(settings.destinations), ...unsaved];
+  renderDestinations();
+  emit("destinations", settings.destinations);
+  for (const input of $$('#settings-form [name^="twitch."], #settings-form [name="watchUrl"]')) {
+    const v = getPath(settings, input.name);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = v ?? "";
+  }
+}
 
 /* ---------- Settings ---------- */
 const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj);
@@ -1340,6 +1433,8 @@ async function loadChannelData() {
     fillSettings();
     renderDestinations();
     emit("destinations", settings.destinations);
+    twitchWaiting = false;
+    void loadTwitchLogin();
   }
   await Promise.all([loadStatus(), loadLibrary()]);
   const open = $(".tabs button[aria-selected=true]")?.dataset.tab;

@@ -117,6 +117,8 @@ export interface Env {
   /** Path to an Electron program yt-dlp can use as Node, which it needs for YouTube. Set by the desktop app. */
   ytdlpElectron: string;
   adminToken: string;
+  /** Client ID of a public Twitch application, for "Sign in with Twitch". Empty hides the button. */
+  twitchClientId: string;
   /** Running inside the desktop app: folders anywhere on the PC can be added, and they are watched for new videos. */
   desktop: boolean;
 }
@@ -150,6 +152,7 @@ export function loadEnv(): Env {
     ytdlp: process.env.YTDLP_PATH ?? "yt-dlp",
     ytdlpElectron: process.env.YTDLP_ELECTRON ?? "",
     adminToken,
+    twitchClientId: process.env.TWITCH_CLIENT_ID?.trim() ?? "",
     desktop: process.env.FOREVERSTREAM_DESKTOP === "1",
   };
 }

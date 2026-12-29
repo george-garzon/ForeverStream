@@ -11,6 +11,7 @@ import { OnAir } from "./onair.js";
 import { Playlist } from "./playlist.js";
 import { SourceSync } from "./sources.js";
 import { Streamer } from "./streamer.js";
+import { TwitchLogin } from "./twitch-login.js";
 import { VodManager } from "./vod/vod.js";
 
 const log = logger("channels");
@@ -34,6 +35,7 @@ export class Channel {
   onair: OnAir;
   vod: VodManager;
   sources: SourceSync;
+  twitchLogin: TwitchLogin;
   dataDir: string;
   mediaDir: string;
   private autoStartPending = false;
@@ -55,7 +57,9 @@ export class Channel {
     this.analytics = new Analytics(this.dataDir);
     this.community = new Community(() => this.settings.settings, this.streamer, this.playlist, this.analytics, `community:${tag}`);
     this.vod = new VodManager(env, this.dataDir, this.mediaDir, meta.slug, this.library, () => this.settings.settings);
-    this.sources = new SourceSync(this.dataDir, this.mediaDir, this.library, `sources:${tag}`);
+    this.sources = new SourceSync(this.dataDir, this.library, `sources:${tag}`);
+
+    this.twitchLogin = new TwitchLogin(this.dataDir, this.settings, env.twitchClientId, `twitch-login:${tag}`);
 
     this.settings.onChange((next, prev) => {
       this.community.configure();
@@ -83,7 +87,8 @@ export class Channel {
   }
 
   async init(): Promise<void> {
-    this.community.configure();
+    // The saved token may have run out while the server was off, so renew it before chat connects.
+    void this.twitchLogin.start().finally(() => !this.closed && this.community.configure());
     this.autoStartPending = this.settings.settings.autoStart;
     if (this.library.allowFolders) {
       this.startServices();
@@ -140,6 +145,7 @@ export class Channel {
     this.vod.shutdown();
     this.sources.stop();
     this.analytics.close();
+    this.twitchLogin.close();
     this.community.close();
   }
 }

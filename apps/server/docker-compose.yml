@@ -18,6 +18,8 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       # Website with the full guides, linked from the dashboard's help
       DOCS_URL: ${DOCS_URL:-}
+      # Shows "Sign in with Twitch" (optional)
+      TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID:-}
       # Auto clips (optional): set CLIPPER_URL=http://clipper:8090 and a CLIPPER_TOKEN, then start with --profile clips
       CLIPPER_URL: ${CLIPPER_URL:-}
       CLIPPER_TOKEN: ${CLIPPER_TOKEN:-}

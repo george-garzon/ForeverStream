@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -13,7 +13,7 @@ import * as s3 from "./vod/s3.js";
  *   platform: a platform and username, for that channel's own past broadcasts page
  *   s3:       a folder in S3-compatible storage
  *   rclone:   a folder on any rclone remote, such as Google Drive or Dropbox
- * Files land in media/<channel>/sync/<source>/ and are scanned into the library.
+ * Files land in sync/<source>/ in the channel's download folder (its media folder unless changed) and are scanned into the library.
  * Nothing is ever deleted locally when it disappears from the source.
  */
 export type SourceKind = "playlist" | "platform" | "s3" | "rclone";
@@ -82,6 +82,21 @@ export function localPathForKey(key: string, prefix: string): string | null {
   return parts.map(safeName).join(path.sep);
 }
 
+/**
+ * Stops a tool and everything it started. The yt-dlp app is a launcher around a second process, and that
+ * one runs ffmpeg, so stopping only the process we spawned can leave a download running on its own.
+ */
+function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (!child.pid) return;
+  if (process.platform === "win32") {
+    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill());
+    return;
+  }
+  try {
+    process.kill(-child.pid, signal);
+  } catch { /* already gone */ }
+}
+
 export class SourceSync {
   sources: Source[] = [];
   private file: string;
@@ -90,11 +105,13 @@ export class SourceSync {
   private running = new Set<string>();
   private queue: string[] = [];
   private busy = false;
+  private stopped = false;
+  private child: ChildProcess | null = null;
   /** Exposed for tests. */
   ytdlp = process.env.YTDLP_PATH ?? "yt-dlp";
   rclone = process.env.RCLONE_PATH ?? "rclone";
 
-  constructor(private dataDir: string, private mediaDir: string, private library: Library, scope = "sources") {
+  constructor(private dataDir: string, private library: Library, scope = "sources") {
     this.log = logger(scope);
     this.file = path.join(dataDir, "sources.json");
     if (existsSync(this.file)) {
@@ -107,13 +124,18 @@ export class SourceSync {
   }
 
   start(): void {
+    this.stopped = false;
     if (!this.timer) this.timer = setInterval(() => this.tick(), 60_000);
     this.tick();
   }
 
+  /** Also ends a download in progress. Left running, it would write to the same files as the next start's download. */
   stop(): void {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    this.queue = [];
+    if (this.child) killTree(this.child, "SIGTERM");
   }
 
   isRunning(id: string): boolean {
@@ -225,6 +247,19 @@ export class SourceSync {
         const id = this.queue.shift()!;
         const src = this.sources.find((s) => s.id === id);
         if (!src) continue;
+        const problem = await this.library.downloadProblem();
+        if (this.stopped) break;
+        if (problem) {
+          // Not counted as a check, so it runs within a minute of the drive coming back.
+          if (src.lastResult !== problem) {
+            src.lastRunAt = null;
+            src.lastOk = false;
+            src.lastResult = problem;
+            this.save();
+            this.log.warn(`${src.name}: ${problem}`);
+          }
+          continue;
+        }
         this.running.add(id);
         try {
           const msg = await this.runSource(src);
@@ -232,13 +267,17 @@ export class SourceSync {
           src.lastResult = msg;
           this.log.info(`${src.name}: ${msg}`);
         } catch (err) {
+          if (this.stopped) continue;
           src.lastOk = false;
           src.lastResult = (err as Error).message.slice(0, 300);
           this.log.warn(`${src.name}: ${src.lastResult}`);
         } finally {
-          src.lastRunAt = new Date().toISOString();
           this.running.delete(id);
-          this.save();
+          // A run cut short by stop() doesn't count as a check, so it picks up again on the next start.
+          if (!this.stopped) {
+            src.lastRunAt = new Date().toISOString();
+            this.save();
+          }
         }
       }
     } finally {
@@ -247,7 +286,7 @@ export class SourceSync {
   }
 
   private async runSource(src: Source): Promise<string> {
-    const dir = path.join(this.mediaDir, "sync", folderFor(src));
+    const dir = path.join(this.library.downloadDir, "sync", folderFor(src));
     mkdirSync(dir, { recursive: true });
     let fetched: number;
     switch (src.kind) {
@@ -300,8 +339,14 @@ export class SourceSync {
     return after - before;
   }
 
+  /** This source's folders from before the download folder was changed. What's in them isn't fetched again. */
+  private earlierDirs(src: Source, dir: string): string[] {
+    return this.library.downloadDirs.map((d) => path.join(d, "sync", folderFor(src))).filter((d) => d !== dir && existsSync(d));
+  }
+
   private async s3Sync(src: Source, dir: string): Promise<number> {
     const objects = await s3.listObjects(src.s3, src.s3.prefix);
+    const earlier = this.earlierDirs(src, dir);
     let fetched = 0;
     for (const o of objects) {
       if (fetched >= src.maxItems) break;
@@ -310,9 +355,7 @@ export class SourceSync {
       if (!rel) continue;
       const dest = path.join(dir, rel);
       if (!dest.startsWith(dir + path.sep)) continue;
-      try {
-        if (statSync(dest).size === o.size) continue;
-      } catch { /* not downloaded yet */ }
+      if ([dir, ...earlier].some((d) => statSync(path.join(d, rel), { throwIfNoEntry: false })?.size === o.size)) continue;
       mkdirSync(path.dirname(dest), { recursive: true });
       await s3.downloadObject(src.s3, o.key, dest);
       fetched++;
@@ -324,6 +367,7 @@ export class SourceSync {
   private async rcloneSync(src: Source, dir: string): Promise<number> {
     const args = ["copy", "--stats-one-line", "-v", "--max-transfer", "200G", "--max-depth", "8"];
     for (const ext of VIDEO_EXT) args.push("--include", `*${ext}`, "--include", `*${ext.toUpperCase()}`);
+    for (const d of this.earlierDirs(src, dir)) args.push("--compare-dest", d);
     // The rclone config lives next to the server's data, at data/rclone.conf, unless RCLONE_CONFIG says otherwise.
     const conf = path.join(this.dataDir, "..", "..", "rclone.conf");
     if (!process.env.RCLONE_CONFIG && existsSync(conf)) args.push("--config", conf);
@@ -338,18 +382,21 @@ export class SourceSync {
 
   private exec(cmd: string, args: string[], timeoutMs: number): Promise<{ code: number; stdout: string; stderr: string }> {
     return new Promise((resolve) => {
-      const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+      const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+      this.child = child; // its own process group on Mac and Linux, so killTree reaches all of it
       let stdout = "";
       let stderr = "";
-      const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+      const timer = setTimeout(() => killTree(child, "SIGKILL"), timeoutMs);
       child.stdout.on("data", (d) => (stdout = (stdout + d).slice(-20000)));
       child.stderr.on("data", (d) => (stderr = (stderr + d).slice(-20000)));
       child.on("error", (err) => {
         clearTimeout(timer);
+        this.child = null;
         resolve({ code: -1, stdout, stderr: err.message });
       });
       child.on("close", (code) => {
         clearTimeout(timer);
+        this.child = null;
         resolve({ code: code ?? -1, stdout, stderr });
       });
     });

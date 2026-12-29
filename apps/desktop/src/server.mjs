@@ -25,6 +25,12 @@ function openLog(dir) {
   return createWriteStream(file, { flags: "a" });
 }
 
+/**
+ * Client ID of ForeverStream's application at dev.twitch.tv/console, for "Sign in with Twitch". It isn't a secret.
+ * The application's client type must be Public. While this is empty, the app hides the button.
+ */
+const TWITCH_CLIENT_ID = "";
+
 export class Server {
   /** A new token every start. It stays in the main process and is added to the window's requests there. */
   token = randomBytes(32).toString("base64url");
@@ -44,6 +50,7 @@ export class Server {
     const exe = process.platform === "win32" ? ".exe" : "";
     Object.assign(env, {
       FOREVERSTREAM_DESKTOP: "1",
+      TWITCH_CLIENT_ID: process.env.TWITCH_CLIENT_ID || TWITCH_CLIENT_ID,
       ADMIN_TOKEN: this.token,
       HOST: "127.0.0.1",
       PORT: String((await portFree(PREFERRED_PORT)) ? PREFERRED_PORT : 0),
