@@ -7,6 +7,9 @@ import { normalizeEmail, UserStore } from "./users.js";
 
 const log = logger("main");
 
+// A bug in one channel must not take every channel off air.
+process.on("unhandledRejection", (err) => log.error(`Unhandled error: ${(err as Error)?.stack ?? String(err)}`));
+
 async function main(): Promise<void> {
   const env = loadEnv();
   const channels = new ChannelManager(env);

@@ -133,7 +133,7 @@ export function loadEnv(): Env {
     } else {
       adminToken = randomBytes(24).toString("base64url");
       writeFileSync(tokenFile, adminToken + "\n", { mode: 0o600 });
-      log.warn(`No ADMIN_TOKEN set. Generated one and saved it to ${tokenFile}`);
+      log.warn(`No ADMIN_TOKEN set. Generated one and saved it to ${tokenFile} (the token itself is never logged)`);
     }
   }
   return {
@@ -157,6 +157,7 @@ export function mergeKnown<T>(base: T, patch: unknown): T {
   if (!isObject(base) || !isObject(patch)) {
     if (patch === undefined) return base;
     if (Array.isArray(base)) return (Array.isArray(patch) ? patch : base) as T;
+    if (typeof patch === "number" && !Number.isFinite(patch)) return base;
     if (typeof patch === typeof base || (base === null && (typeof patch === "string" || patch === null))) return patch as T;
     return base;
   }
@@ -167,8 +168,19 @@ export function mergeKnown<T>(base: T, patch: unknown): T {
   return out as T;
 }
 
+/**
+ * Only streaming addresses are accepted as destinations. A plain file path would let anyone who can edit settings
+ * make ffmpeg write over files on the server. Set ALLOW_FILE_DESTINATIONS=1 to allow paths for local testing.
+ */
+export function validDestinationUrl(url: string): boolean {
+  if (/^(rtmps?|srt):\/\//i.test(url)) return true;
+  return process.env.ALLOW_FILE_DESTINATIONS === "1" && url.startsWith("/");
+}
+
 export function normalizeDestinations(list: unknown, previous: Destination[]): Destination[] {
   if (!Array.isArray(list)) return previous;
+  const bad = list.filter(isObject).map((d) => (typeof d.url === "string" ? d.url.trim() : "")).filter((u) => u && !validDestinationUrl(u));
+  if (bad.length) throw new Error(`Destinations must start with rtmp://, rtmps:// or srt:// (got ${bad[0].slice(0, 60)})`);
   return list.filter(isObject).map((d) => {
     const prev = previous.find((p) => p.id === d.id);
     const platform = (["twitch", "youtube", "kick", "custom"] as const).includes(d.platform as Platform)
@@ -187,6 +199,7 @@ export function normalizeDestinations(list: unknown, previous: Destination[]): D
 }
 
 export const MASK = "••••••••";
+const PRESETS = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow"];
 
 export class SettingsStore {
   private file: string;
@@ -200,7 +213,11 @@ export class SettingsStore {
       try {
         const raw = JSON.parse(readFileSync(this.file, "utf8"));
         this.settings = mergeKnown(this.settings, raw);
-        this.settings.destinations = normalizeDestinations(raw.destinations, []);
+        try {
+          this.settings.destinations = normalizeDestinations(raw.destinations, []);
+        } catch (err) {
+          log.warn(`Ignoring destinations in ${this.file}: ${(err as Error).message}`);
+        }
       } catch (err) {
         log.error(`Could not read ${this.file}: ${(err as Error).message}. Using defaults.`);
       }
@@ -223,6 +240,12 @@ export class SettingsStore {
     if (isObject(patch) && patch.discordWebhookUrl === MASK) next.discordWebhookUrl = prev.discordWebhookUrl;
     if (isObject(patch) && isObject(patch.playback) && patch.playback.stingerId === null) next.playback.stingerId = null;
     next.output.restartAfterHours = Math.min(Math.max(next.output.restartAfterHours, 0.5), 47.9);
+    // Values that go straight into ffmpeg arguments are checked against known choices.
+    if (!(["copy", "720p30", "1080p30", "1080p60"] as const).includes(next.output.quality)) next.output.quality = prev.output.quality;
+    if (!PRESETS.includes(next.output.preset)) next.output.preset = prev.output.preset;
+    if (!(["sequential", "newest", "shuffle", "smart-shuffle"] as const).includes(next.playback.order)) next.playback.order = prev.playback.order;
+    next.output.videoBitrateKbps = Math.min(Math.max(Math.round(next.output.videoBitrateKbps), 300), 20000);
+    next.output.audioBitrateKbps = Math.min(Math.max(Math.round(next.output.audioBitrateKbps), 64), 320);
     next.output.restartGapSec = Math.min(Math.max(next.output.restartGapSec, 0), 600);
     next.votes.options = Math.min(Math.max(Math.round(next.votes.options), 2), 5);
     next.playback.repeatGap = Math.min(Math.max(next.playback.repeatGap, 0), 0.95);

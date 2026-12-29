@@ -105,6 +105,7 @@ function sessionCookie(req: IncomingMessage, value: string, maxAgeSec: number): 
 const verifyLog = new Map<string, number[]>();
 function tooManyVerifies(ip: string): boolean {
   const now = Date.now();
+  if (verifyLog.size > 5000) for (const [k, t] of verifyLog) if (!t.some((x) => now - x < 3600_000)) verifyLog.delete(k);
   const recent = (verifyLog.get(ip) ?? []).filter((t) => now - t < 3600_000);
   recent.push(now);
   verifyLog.set(ip, recent);
@@ -372,7 +373,11 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
   if (p === "/api/settings") {
     if (method === "GET") return send(res, 200, settings.redacted());
     if (method === "PUT") {
-      settings.update(await readJson(req));
+      try {
+        settings.update(await readJson(req));
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
       return send(res, 200, settings.redacted());
     }
   }
@@ -402,17 +407,18 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
   if (itemMatch) {
     const id = itemMatch[1];
     if (method === "PATCH") {
-      try {
-        const item = library.update(id, await readJson(req));
-        playlist.rebuild();
-        return send(res, 200, item);
-      } catch {
-        throw new HttpError(404, "Not found");
-      }
+      const body = await readJson(req);
+      const before = library.get(id);
+      if (!before) throw new HttpError(404, "Not found");
+      const wasPlayable = before.enabled && !before.error;
+      const item = library.update(id, body);
+      // Renaming must not send the playlist back to the start.
+      if (wasPlayable !== (item.enabled && !item.error) || typeof body.originalDate === "string") playlist.rebuild(streamer.now?.item.id);
+      return send(res, 200, item);
     }
     if (method === "DELETE") {
       if (!library.remove(id)) throw new HttpError(404, "Not found");
-      playlist.rebuild();
+      playlist.rebuild(streamer.now?.item.id);
       return send(res, 200, { ok: true });
     }
   }

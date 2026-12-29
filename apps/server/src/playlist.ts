@@ -68,7 +68,8 @@ export class Playlist {
     this.persist();
   }
 
-  rebuild(): void {
+  /** Rebuild the rotation. With `afterId`, carry on from just after that item instead of the start. */
+  rebuild(afterId?: string): void {
     const order = this.getOrder();
     const items = this.library.playable();
     let ids: string[];
@@ -89,7 +90,8 @@ export class Playlist {
         ids = [...items].sort((a, b) => dateOf(a) - dateOf(b)).map((i) => i.id);
     }
     this.state.rotation = ids;
-    this.state.index = 0;
+    const at = afterId ? ids.indexOf(afterId) : -1;
+    this.state.index = at >= 0 && order !== "shuffle" && order !== "smart-shuffle" ? at + 1 : 0;
     this.builtFor = order;
     this.persist();
   }
@@ -137,7 +139,8 @@ export class Playlist {
       const { rotation } = this.state;
       while (this.state.index < rotation.length) {
         const id = rotation[this.state.index++];
-        if (this.isPlayable(id) && (this.getOrder() !== "smart-shuffle" || !this.tooRecent(id) || rotation.length < 3)) {
+        // On the second pass, take anything playable rather than stop the stream over repeats.
+        if (this.isPlayable(id) && (attempts > 0 || this.getOrder() !== "smart-shuffle" || !this.tooRecent(id) || rotation.length < 3)) {
           return this.took(id);
         }
       }

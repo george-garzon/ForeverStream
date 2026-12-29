@@ -65,6 +65,8 @@ export class TwitchChat extends EventEmitter {
   say(text: string): void {
     const clean = text.replace(/[\r\n]+/g, " ").slice(0, 480);
     if (!clean) return;
+    // A busy chat can ask faster than Twitch lets us answer; drop extras instead of queueing without end.
+    if (this.sendQueue.length >= 20) return;
     this.sendQueue.push(clean);
     if (!this.sendTimer) {
       this.sendTimer = setInterval(() => {
