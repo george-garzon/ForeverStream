@@ -1,0 +1,222 @@
+// Run with: npm test -w @foreverstream/server  (builds first, then uses Node's test runner)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, existsSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const dist = path.join(here, "..", "dist");
+const { mergeKnown, normalizeDestinations, SettingsStore, DEFAULT_SETTINGS } = await import(path.join(dist, "config.js"));
+const { UserStore } = await import(path.join(dist, "users.js"));
+const { redactKeys } = await import(path.join(dist, "streamer.js"));
+const { Playlist } = await import(path.join(dist, "playlist.js"));
+
+const tmp = (name) => mkdtempSync(path.join(tmpdir(), `fs-${name}-`));
+
+test("mergeKnown ignores NaN and wrong types", () => {
+  const out = mergeKnown({ a: 1, b: "x", c: { d: true } }, { a: Number.NaN, b: 3, c: { d: "no" }, extra: 1 });
+  assert.deepEqual(out, { a: 1, b: "x", c: { d: true } });
+});
+
+test("destinations must be streaming addresses", () => {
+  assert.throws(() => normalizeDestinations([{ url: "/etc/passwd", platform: "custom" }], []), /rtmp/);
+  assert.throws(() => normalizeDestinations([{ url: "file:///tmp/x" }], []), /rtmp/);
+  const ok = normalizeDestinations([{ url: "rtmps://ingest.example.com/app", key: "k", platform: "kick" }], []);
+  assert.equal(ok[0].platform, "kick");
+});
+
+test("settings keep values that go into ffmpeg within known choices", () => {
+  const store = new SettingsStore(tmp("settings"));
+  const s = store.update({ output: { quality: "4k", preset: "-y", videoBitrateKbps: 0, audioBitrateKbps: 99999, restartAfterHours: 100 }, playback: { order: "random" } });
+  assert.equal(s.output.quality, DEFAULT_SETTINGS.output.quality);
+  assert.equal(s.output.preset, DEFAULT_SETTINGS.output.preset);
+  assert.equal(s.output.videoBitrateKbps, 300);
+  assert.equal(s.output.audioBitrateKbps, 320);
+  assert.equal(s.output.restartAfterHours, 47.9);
+  assert.equal(s.playback.order, "sequential");
+});
+
+test("stream keys are hidden in log lines", () => {
+  const line = "Failed to connect to rtmp://live.twitch.tv/app/live_123_SECRET";
+  assert.equal(redactKeys(line, [{ key: "live_123_SECRET" }]), "Failed to connect to rtmp://live.twitch.tv/app/••••");
+});
+
+test("email codes: unknown emails, single use, attempt limit, expiry and rate limit", () => {
+  const users = new UserStore(tmp("users"));
+  users.add({ email: "a@example.com", role: "owner" });
+  users.add({ email: "b@example.com", role: "viewer" });
+  assert.equal(users.createCode("nobody@example.com", "1.1.1.1"), null);
+
+  const code = users.createCode("a@example.com", "1.1.1.2");
+  assert.match(code, /^\d{6}$/);
+  assert.equal(users.verifyCode("a@example.com", "000000" === code ? "111111" : "000000", "ua"), null);
+  const ok = users.verifyCode("a@example.com", code, "ua");
+  assert.ok(ok?.token);
+  assert.equal(users.verifyCode("a@example.com", code, "ua"), null, "a code works once");
+  assert.equal(users.userForSession(ok.token).email, "a@example.com");
+
+  // Second request within a minute for the same email is refused.
+  assert.throws(() => users.createCode("a@example.com", "1.1.1.3"), /Too many/);
+
+  // Five wrong tries use the code up.
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 120_000;
+    const c2 = users.createCode("b@example.com", "1.1.1.4");
+    const wrong = c2 === "999999" ? "888888" : "999999";
+    for (let i = 0; i < 5; i++) assert.equal(users.verifyCode("b@example.com", wrong, "ua"), null);
+    assert.equal(users.verifyCode("b@example.com", c2, "ua"), null, "locked after five wrong tries");
+
+    // Codes expire after ten minutes.
+    Date.now = () => realNow() + 240_000;
+    const c3 = users.createCode("b@example.com", "1.1.1.5");
+    Date.now = () => realNow() + 240_000 + 11 * 60_000;
+    assert.equal(users.verifyCode("b@example.com", c3, "ua"), null, "expired");
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("turning off a user ends their sessions, and the last owner is protected", () => {
+  const users = new UserStore(tmp("users2"));
+  const owner = users.add({ email: "o@example.com", role: "owner" });
+  const ed = users.add({ email: "e@example.com", role: "editor" });
+  const token = users.createSession(ed.id, "ua");
+  users.update(ed.id, { disabled: true });
+  assert.equal(users.userForSession(token), null);
+  assert.throws(() => users.update(owner.id, { role: "viewer" }), /owner/);
+  assert.throws(() => users.remove(owner.id), /owner/);
+});
+
+test("playlist: rebuilding keeps the place, and smart shuffle never stalls", () => {
+  const items = ["a", "b", "c", "d"].map((id, i) => ({ id, title: id, enabled: true, error: null, durationSec: 60, originalDate: new Date(2026, 0, i + 1).toISOString(), addedAt: "", lastPlayedAt: null }));
+  const lib = { items, get: (id) => items.find((x) => x.id === id), playable: () => items };
+  let order = "sequential";
+  const pl = new Playlist(lib, tmp("pl"), () => order, () => 0.95);
+  assert.equal(pl.next().id, "a");
+  assert.equal(pl.next().id, "b");
+  pl.rebuild("b");
+  assert.equal(pl.next().id, "c", "rename or toggle doesn't restart the rotation");
+  order = "smart-shuffle";
+  for (let i = 0; i < 20; i++) assert.ok(pl.next(), "always something to play");
+});
+
+// ---------------------------------------------------------------- HTTP: roles, CSRF, channels
+const hasFfmpeg = (() => { try { execFileSync("ffmpeg", ["-version"]); return true; } catch { return false; } })();
+
+async function startServer() {
+  const root = tmp("http");
+  mkdirSync(path.join(root, "media"), { recursive: true });
+  const port = 18000 + Math.floor(Math.random() * 2000);
+  const child = spawn(process.execPath, [path.join(dist, "index.js")], {
+    env: { ...process.env, DATA_DIR: path.join(root, "data"), MEDIA_DIR: path.join(root, "media"), ADMIN_TOKEN: "admintoken", PORT: String(port), HOST: "127.0.0.1", ALLOW_FILE_DESTINATIONS: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (out += d));
+  for (let i = 0; i < 50 && !out.includes("Dashboard on"); i++) await new Promise((r) => setTimeout(r, 100));
+  const base = `http://127.0.0.1:${port}`;
+  const call = async (method, p, { token, cookie, body, header = true } = {}) => {
+    const headers = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (cookie) headers.Cookie = cookie;
+    if (cookie && header) headers["X-ForeverStream"] = "1";
+    if (body) headers["Content-Type"] = "application/json";
+    const res = await fetch(base + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, data: await res.json().catch(() => null), headers: res.headers };
+  };
+  return { child, call, root, logs: () => out };
+}
+
+async function signIn(srv, email) {
+  await srv.call("POST", "/api/auth/request", { body: { email } });
+  await new Promise((r) => setTimeout(r, 100));
+  const code = new RegExp(`Sign-in code for ${email.replace(".", "\\.")}: (\\d{6})`).exec(srv.logs())?.[1];
+  const res = await srv.call("POST", "/api/auth/verify", { body: { email, code } });
+  return res.headers.get("set-cookie").split(";")[0];
+}
+
+test("every route checks roles, cookie requests need the header, and status leaks no secrets", async () => {
+  const srv = await startServer();
+  try {
+    const T = { token: "admintoken" };
+    assert.equal((await srv.call("GET", "/api/me")).status, 401);
+    assert.equal((await srv.call("GET", "/api/me", { token: "wrong" })).status, 401);
+    await srv.call("POST", "/api/users", { ...T, body: { email: "viewer@example.com", role: "viewer" } });
+    await srv.call("POST", "/api/users", { ...T, body: { email: "editor@example.com", role: "editor" } });
+    const { data } = await srv.call("GET", "/api/channels", T);
+    const ch = data.channels[0].id;
+    await srv.call("PUT", `/api/channels/${ch}/settings`, { ...T, body: { destinations: [{ name: "T", platform: "twitch", url: "rtmp://live.twitch.tv/app", key: "live_SECRET_KEY" }] } });
+
+    const viewer = await signIn(srv, "viewer@example.com");
+    const editor = await signIn(srv, "editor@example.com");
+    const V = { cookie: viewer };
+    const E = { cookie: editor };
+    const cases = [
+      ["GET", `/api/channels/${ch}/library`, V, 200],
+      ["GET", `/api/channels/${ch}/analytics?range=7d`, V, 200],
+      ["GET", `/api/channels/${ch}/settings`, V, 403],
+      ["PUT", `/api/channels/${ch}/settings`, V, 403],
+      ["POST", `/api/channels/${ch}/control/skip`, V, 403],
+      ["POST", `/api/channels/${ch}/library/scan`, V, 403],
+      ["GET", "/api/users", V, 403],
+      ["GET", "/api/logs", E, 403],
+      ["GET", "/api/users", E, 403],
+      ["POST", "/api/channels", E, 403],
+      ["DELETE", `/api/channels/${ch}`, E, 403],
+      ["POST", `/api/channels/${ch}/test/discord`, E, 403],
+      ["GET", `/api/channels/${ch}/settings`, E, 200],
+      ["POST", `/api/channels/${ch}/library/scan`, E, 200],
+      ["GET", "/api/channels/does-not-exist/library", E, 404],
+    ];
+    for (const [method, p, who, want] of cases) {
+      const res = await srv.call(method, p, { ...who, body: method === "GET" ? undefined : {} });
+      assert.equal(res.status, want, `${method} ${p}`);
+    }
+    // Without the custom header, a cookie can't change anything (cross-site request protection).
+    assert.equal((await srv.call("POST", `/api/channels/${ch}/library/scan`, { cookie: editor, header: false, body: {} })).status, 403);
+    // Masked secrets and a clean public feed.
+    const settings = await srv.call("GET", `/api/channels/${ch}/settings`, E);
+    assert.equal(settings.data.destinations[0].key, "••••••••");
+    const pub = JSON.stringify((await srv.call("GET", "/api/status")).data);
+    assert.ok(!pub.includes("SECRET"));
+    assert.ok(!pub.includes("rtmp://"));
+    // A file path as a destination is refused.
+    assert.equal((await srv.call("PUT", `/api/channels/${ch}/settings`, { ...E, body: { destinations: [{ url: "file:///tmp/x.flv" }] } })).status, 400);
+  } finally {
+    srv.child.kill();
+  }
+});
+
+test("stream loop: plays, skips and survives two restarts at once", { skip: !hasFfmpeg }, async () => {
+  const srv = await startServer();
+  try {
+    const T = { token: "admintoken" };
+    const { data } = await srv.call("GET", "/api/channels", T);
+    const ch = data.channels[0];
+    const media = path.join(srv.root, "media", ch.slug);
+    mkdirSync(media, { recursive: true });
+    for (const [name, src] of [["one.mp4", "testsrc"], ["two.mp4", "smptebars"]]) {
+      execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", `${src}=size=320x180:rate=15`, "-f", "lavfi", "-i", "sine", "-t", "6", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", path.join(media, name)]);
+    }
+    await srv.call("POST", `/api/channels/${ch.id}/library/scan`, T);
+    const out = path.join(srv.root, "out.flv");
+    await srv.call("PUT", `/api/channels/${ch.id}/settings`, { ...T, body: { output: { quality: "copy", restartGapSec: 0 }, destinations: [{ name: "file", url: out }] } });
+    assert.equal((await srv.call("POST", `/api/channels/${ch.id}/control/start`, T)).status, 200);
+    await new Promise((r) => setTimeout(r, 2500));
+    await srv.call("POST", `/api/channels/${ch.id}/control/skip`, T);
+    await Promise.all([srv.call("POST", `/api/channels/${ch.id}/control/restart`, T), srv.call("POST", `/api/channels/${ch.id}/control/restart`, T)]);
+    await new Promise((r) => setTimeout(r, 5000));
+    const st = (await srv.call("GET", `/api/channels/${ch.slug}/status`)).data;
+    assert.equal(st.state, "on-air");
+    assert.equal((srv.logs().match(/Restarting broadcast/g) || []).length, 1, "the second restart is ignored");
+    await srv.call("POST", `/api/channels/${ch.id}/control/stop`, T);
+    assert.ok(existsSync(out));
+  } finally {
+    srv.child.kill();
+  }
+});

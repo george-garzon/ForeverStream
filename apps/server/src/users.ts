@@ -167,6 +167,7 @@ export class UserStore {
    */
   createCode(email: string, ip: string): string | null {
     const now = Date.now();
+    this.prune(now);
     for (const key of [`e:${email}`, `i:${ip}`]) {
       const recent = (this.sendLog.get(key) ?? []).filter((t) => now - t < 3600_000);
       const lastMinute = recent.filter((t) => now - t < 60_000).length;
@@ -182,6 +183,13 @@ export class UserStore {
     const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
     this.codes.set(email, { hash: sha(`${email}:${code}`), expiresAt: now + CODE_MINUTES * 60_000, attempts: 0 });
     return code;
+  }
+
+  /** Drop rate-limit entries and codes older than an hour, so the maps can't grow without end. */
+  private prune(now: number): void {
+    if (this.sendLog.size < 1000 && this.codes.size < 1000) return;
+    for (const [k, times] of this.sendLog) if (!times.some((t) => now - t < 3600_000)) this.sendLog.delete(k);
+    for (const [k, c] of this.codes) if (c.expiresAt < now) this.codes.delete(k);
   }
 
   /** Check a code. On success it is used up and a session cookie value is returned. */

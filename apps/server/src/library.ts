@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Env } from "./config.js";
 import { logger } from "./log.js";
@@ -113,7 +113,19 @@ export class Library {
     for (const name of readdirSync(dir)) {
       if (name.startsWith(".")) continue;
       const full = path.join(dir, name);
-      const st = statSync(full);
+      let st;
+      try {
+        st = lstatSync(full);
+      } catch {
+        continue;
+      }
+      // Symlinked folders are skipped so a link loop can't hang the scan.
+      if (st.isSymbolicLink()) {
+        try {
+          if (statSync(full).isFile() && VIDEO_EXT.has(path.extname(name).toLowerCase())) out.push(full);
+        } catch { /* broken link */ }
+        continue;
+      }
       if (st.isDirectory()) this.walk(full, out);
       else if (VIDEO_EXT.has(path.extname(name).toLowerCase())) out.push(full);
     }
@@ -208,6 +220,7 @@ export class Library {
       "--merge-output-format", "mp4",
       "-o", path.join(dir, "%(upload_date>%Y-%m-%d)s %(title).120s [%(id)s].%(ext)s"),
       "--newline",
+      "--",
       url,
     ], { stdio: ["ignore", "pipe", "pipe"] });
     child.stdout.on("data", (d: Buffer) => {
@@ -245,7 +258,11 @@ export class Library {
     const item = this.get(id);
     if (!item) throw new Error("Not found");
     if (typeof patch.title === "string" && patch.title.trim()) item.title = patch.title.trim().slice(0, 200);
-    if (typeof patch.enabled === "boolean") item.enabled = patch.enabled;
+    if (typeof patch.enabled === "boolean") {
+      item.enabled = patch.enabled;
+      // Turning a video back on gives it another try after a playback error. A missing file stays flagged.
+      if (patch.enabled && item.error && item.error !== "File not found in the media folder") item.error = null;
+    }
     if (typeof patch.originalDate === "string" && !Number.isNaN(Date.parse(patch.originalDate))) {
       item.originalDate = new Date(patch.originalDate).toISOString();
     }
