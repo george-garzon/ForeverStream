@@ -47,6 +47,7 @@
         <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
         <button role="tab" data-tab="library">Library</button>
         <button role="tab" data-tab="destinations" data-min-role="editor">Destinations</button>
+        <button role="tab" data-tab="uploads">Uploads</button>
         <button role="tab" data-tab="analytics">Analytics</button>
         <button role="tab" data-tab="clips">Clips</button>
         <button role="tab" data-tab="settings" data-min-role="editor">Settings</button>
@@ -236,6 +237,90 @@
           <div class="row gap sticky-save">
             <button class="btn btn-primary" type="submit">Save settings</button>
             <span class="muted small" id="settings-saved" role="status"></span>
+          </div>
+        </form>
+      </section>
+
+      <!-- VOD uploads -->
+      <section data-panel="uploads" hidden>
+        <div class="card">
+          <div class="row between wrap-row">
+            <h2>Uploads</h2>
+            <button class="btn btn-sm" type="button" id="refresh-vods">Refresh</button>
+          </div>
+          <p class="muted small" id="vod-live" role="status"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Stream</th><th>Length</th><th>MP4</th><th>YouTube</th><th>Storage</th><th>Library</th><th></th></tr></thead>
+              <tbody id="vod-rows"></tbody>
+            </table>
+          </div>
+        </div>
+        <form id="vod-form" class="stack" data-min-role="editor">
+          <div class="card">
+            <h2>Record your streams</h2>
+            <p class="muted small">Stream from OBS to this server. It records your own stream with FFmpeg, sends it on to Twitch or Kick if you add them below, then makes an MP4 when you stop.</p>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="enabled" /> Record streams sent from OBS</label>
+              <label>OBS server address <input id="vod-obs-url" readonly /><span class="hint">In OBS: Settings, Stream, Service Custom, paste this as the server and leave the key empty. Use the address OBS uses to reach this server.</span></label>
+              <label>SRT port (UDP) <input name="ingest.port" type="number" min="1024" max="65535" /><span class="hint" id="vod-port-hint">Open this UDP port on your firewall</span></label>
+              <label>SRT passphrase <input name="ingest.passphrase" type="password" autocomplete="off" minlength="10" maxlength="79" /><span class="hint">10 to 79 characters. Anyone without it is refused.</span></label>
+              <label>Latency (ms) <input name="ingest.latencyMs" type="number" min="20" max="8000" /></label>
+              <label class="check"><input type="checkbox" name="inbox" /> Also take videos dropped in this channel's inbox folder</label>
+              <label>Skip recordings shorter than (seconds) <input name="minDurationSec" type="number" min="0" /></label>
+              <label class="check"><input type="checkbox" name="normalize" /> Re-encode to 1080p30 H.264 for smooth 24/7 playback<span class="hint">Off copies the stream into MP4 without re-encoding, which is fast and lossless</span></label>
+              <label class="check"><input type="checkbox" name="library" /> Add finished MP4s to this channel's 24/7 library</label>
+              <label class="check"><input type="checkbox" name="deleteLocalAfterUpload" /> Delete the local MP4 after it uploads (only when not added to the library)</label>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Relay while recording</h2>
+            <p class="muted small">Optional. ForeverStream passes the stream on to these as it records, so you only stream once from OBS.</p>
+            <div id="relay-list" class="stack"></div>
+            <div class="row gap wrap-row">
+              <button class="btn" type="button" data-add-relay="twitch">Add Twitch</button>
+              <button class="btn" type="button" data-add-relay="kick">Add Kick</button>
+              <button class="btn" type="button" data-add-relay="youtube">Add YouTube Live</button>
+              <button class="btn" type="button" data-add-relay="custom">Add custom RTMP</button>
+            </div>
+          </div>
+          <div class="card">
+            <h2>YouTube</h2>
+            <p class="muted small">Uses your own Google OAuth app. See the self-host guide for the setup steps.</p>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="youtube.enabled" /> Upload finished streams to YouTube</label>
+              <label>OAuth client ID <input name="youtube.clientId" autocomplete="off" /></label>
+              <label>OAuth client secret <input name="youtube.clientSecret" type="password" autocomplete="off" /></label>
+              <label>Refresh token <input name="youtube.refreshToken" type="password" autocomplete="off" /></label>
+              <label>Playlist ID <input name="youtube.playlistId" autocomplete="off" placeholder="PL…" /><span class="hint">Optional</span></label>
+              <label>Privacy
+                <select name="youtube.privacy">
+                  <option value="private">Private</option>
+                  <option value="unlisted">Unlisted</option>
+                  <option value="public">Public</option>
+                </select>
+              </label>
+              <label>Title <input name="youtube.titleTemplate" /><span class="hint">{title} {date} {channel}</span></label>
+              <label>Description <input name="youtube.descriptionTemplate" /></label>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Cloud storage</h2>
+            <p class="muted small">Any S3-compatible service, such as Amazon S3, Cloudflare R2, Backblaze B2 or MinIO.</p>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="s3.enabled" /> Save finished streams to storage</label>
+              <label>Endpoint <input name="s3.endpoint" type="url" placeholder="https://s3.us-east-1.amazonaws.com" /></label>
+              <label>Region <input name="s3.region" /></label>
+              <label>Bucket <input name="s3.bucket" /></label>
+              <label>Folder prefix <input name="s3.prefix" /></label>
+              <label>Access key ID <input name="s3.accessKeyId" autocomplete="off" /></label>
+              <label>Secret access key <input name="s3.secretAccessKey" type="password" autocomplete="off" /></label>
+              <label class="check"><input type="checkbox" name="s3.pathStyle" /> Path-style addresses (needed for MinIO and most self-hosted storage)</label>
+            </div>
+          </div>
+          <div class="row gap sticky-save">
+            <button class="btn btn-primary" type="submit">Save upload settings</button>
+            <span class="muted small" id="vod-saved" role="status"></span>
           </div>
         </form>
       </section>

@@ -112,6 +112,28 @@
       { id: "aaaaaaaaaaaaaaaa", createdAt: iso(3 * 86400_000), lastSeenAt: iso(60_000), userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Chrome", current: true },
       { id: "bbbbbbbbbbbbbbbb", createdAt: iso(12 * 86400_000), lastSeenAt: iso(30 * H), userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2) Safari", current: false },
     ] });
+    if (p === "/api/vods/settings") return json({ error: "Saving is off in the demo." }, 400);
+    if (p === "/api/vods") {
+      const step = (status, detail = "", url) => ({ status, detail, ...(url ? { url } : {}) });
+      return json({
+        live: { id: "v0", since: Date.now() - 2.3 * H, bytes: 4.1e9 },
+        ports: [9001],
+        obsUrl: "srt://your-server:9000?passphrase=demo-passphrase-123&pbkeylen=32&latency=300000",
+        settings: {
+          enabled: true, ingest: { port: 9000, passphrase: "••••••••", latencyMs: 300 },
+          relay: [{ id: "r1", platform: "twitch", name: "Twitch", url: "rtmp://live.twitch.tv/app", key: "••••••••", enabled: true }],
+          minDurationSec: 120, titleTemplate: "{title}", normalize: false, library: true, inbox: true, deleteLocalAfterUpload: false,
+          youtube: { enabled: true, clientId: "1234-demo.apps.googleusercontent.com", clientSecret: "••••••••", refreshToken: "••••••••", playlistId: "PLdemo", privacy: "unlisted", titleTemplate: "{title} | {date}", descriptionTemplate: "Streamed live on {date}.", categoryId: "20" },
+          s3: { enabled: false, endpoint: "", region: "auto", bucket: "", accessKeyId: "", secretAccessKey: "", prefix: "vods/", pathStyle: true },
+        },
+        history: [
+          { id: "a1b2c3d4", source: "recording", title: "Late night ranked grind", startedAt: iso(26 * H), endedAt: iso(21 * H), durationSec: 5 * 3600 + 312, sizeBytes: 9.2e9, file: null, status: "done",
+            steps: { mp4: step("done", "Copied into MP4 without re-encoding"), youtube: step("done", "Uploaded as unlisted and added to the playlist", "https://www.youtube.com/"), storage: step("skipped", "Off"), library: step("done", "Added to the 24/7 library") } },
+          { id: "e5f6a7b8", source: "inbox", title: "Charity marathon part 2", startedAt: iso(50 * H), endedAt: iso(50 * H), durationSec: 3 * 3600 + 1800, sizeBytes: 6.4e9, file: null, status: "failed",
+            steps: { mp4: step("done", "Copied into MP4 without re-encoding"), youtube: step("failed", "YouTube said: quotaExceeded"), storage: step("skipped", "Off"), library: step("done", "Added to the 24/7 library") } },
+        ],
+      });
+    }
     if (p === "/api/settings") return json(settings);
     if (p === "/api/library") return json({ items, queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));

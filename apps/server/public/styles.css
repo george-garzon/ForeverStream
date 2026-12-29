@@ -143,3 +143,4 @@ td.actions .btn { margin-left: 6px; }
   .top { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.danger { color: #b42318; }

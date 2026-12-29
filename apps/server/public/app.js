@@ -147,6 +147,7 @@ $$(".tabs button").forEach((b) =>
     if (b.dataset.tab === "logs") loadLogs();
     if (b.dataset.tab === "library") loadLibrary();
     if (b.dataset.tab === "analytics") loadAnalytics();
+    if (b.dataset.tab === "uploads") loadVods();
     if (b.dataset.tab === "team") loadTeam();
     if (b.dataset.tab === "channels") loadChannels();
     if (b.dataset.tab === "clips") loadClips();
@@ -299,11 +300,10 @@ const PRESETS = {
 };
 let destDraft = [];
 
-function renderDestinations() {
-  const list = $("#dest-list");
+function renderDestinations(list = $("#dest-list"), draft = destDraft, empty = "No destinations yet. Add the channel you'll use for reruns.") {
   list.replaceChildren();
-  if (!destDraft.length) list.append(el("p", { class: "muted" }, "No destinations yet. Add the channel you'll use for reruns."));
-  destDraft.forEach((d, i) => {
+  if (!draft.length) list.append(el("p", { class: "muted" }, empty));
+  draft.forEach((d, i) => {
     const node = $("#dest-template").content.firstElementChild.cloneNode(true);
     $(".dest-platform", node).textContent = PRESETS[d.platform]?.name || d.platform;
     const bind = (cls, key, prop = "value") => {
@@ -317,7 +317,7 @@ function renderDestinations() {
     bind(".dest-key", "key");
     bind(".dest-enabled", "enabled", "checked");
     if (d.platform === "kick") $(".dest-url", node).placeholder = "rtmps://… from your Kick dashboard";
-    $(".dest-remove", node).addEventListener("click", () => { destDraft.splice(i, 1); renderDestinations(); });
+    $(".dest-remove", node).addEventListener("click", () => { draft.splice(i, 1); renderDestinations(list, draft, empty); });
     list.append(node);
   });
 }
@@ -389,6 +389,86 @@ $("#test-discord").addEventListener("click", async () => {
     alert(err.message);
   }
 });
+
+
+/* ---------- VOD uploads ---------- */
+let vods = null;
+let relayDraft = [];
+const VOD_STATUS = { recording: "Recording", queued: "Waiting", processing: "Working", done: "Done", failed: "Failed", "too-short": "Too short" };
+const STEP_TEXT = { pending: "Waiting", running: "Working", done: "Done", failed: "Failed", skipped: "Off" };
+const renderRelays = () => renderDestinations($("#relay-list"), relayDraft, "No relays. Recording only.");
+
+async function loadVods() {
+  vods = await api(ch("/api/vods"));
+  renderVods();
+  if (vods.settings && !$("#vod-form").contains(document.activeElement)) fillVodForm();
+}
+function renderVods() {
+  const live = vods.live;
+  $("#vod-live").textContent = live
+    ? `Recording now: ${fmt((Date.now() - live.since) / 1000)} so far, ${(live.bytes / 1e6).toFixed(0)} MB.`
+    : vods.settings?.enabled === false ? "Recording is off. Turn it on below." : "Waiting for OBS.";
+  const rows = $("#vod-rows");
+  rows.replaceChildren();
+  if (!vods.history.length) rows.append(el("tr", {}, el("td", { colspan: 7, class: "muted" }, "No recordings yet.")));
+  for (const r of vods.history) {
+    const cell = (step) => {
+      const st = r.steps[step];
+      const text = st.status === "running" && st.detail ? st.detail : STEP_TEXT[st.status] || st.status;
+      const td = el("td", { title: st.detail || "" });
+      td.append(st.url ? el("a", { href: st.url, target: "_blank", rel: "noopener" }, text) : el("span", { class: st.status === "failed" ? "danger" : "" }, text));
+      return td;
+    };
+    const retry = can("editor") && (r.status === "failed" || r.status === "done") && Object.values(r.steps).some((s) => s.status === "failed")
+      ? el("button", { class: "btn btn-sm", onclick: async () => {
+          try { await api(ch(`/api/vods/${r.id}/retry`), { method: "POST" }); loadVods(); } catch (err) { alert(err.message); }
+        } }, "Retry")
+      : "";
+    rows.append(el("tr", {},
+      el("td", {}, el("strong", {}, r.title), el("div", { class: "muted small" }, `${new Date(r.startedAt).toLocaleString()} · ${VOD_STATUS[r.status] || r.status}`)),
+      el("td", {}, r.durationSec ? fmt(r.durationSec) : "–"),
+      cell("mp4"), cell("youtube"), cell("storage"), cell("library"),
+      el("td", {}, retry),
+    ));
+  }
+}
+function fillVodForm() {
+  const s = vods.settings;
+  for (const input of $$("#vod-form [name]")) {
+    const v = getPath(s, input.name);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = v ?? "";
+  }
+  $("#vod-obs-url").value = vods.obsUrl || "";
+  $("#vod-port-hint").textContent = vods.ports?.length
+    ? `Open this UDP port on your firewall. Other channels use ${vods.ports.join(", ")}.`
+    : "Open this UDP port on your firewall.";
+  relayDraft = structuredClone(s.relay || []);
+  renderRelays();
+}
+$$("[data-add-relay]").forEach((b) => b.addEventListener("click", () => {
+  const p = b.dataset.addRelay;
+  relayDraft.push({ id: "", platform: p, name: PRESETS[p].name, url: PRESETS[p].url, key: "", enabled: true });
+  renderRelays();
+}));
+$("#vod-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = { relay: relayDraft };
+  for (const input of $$("#vod-form [name]")) {
+    setPath(patch, input.name, input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value);
+  }
+  try {
+    await api(ch("/api/vods/settings"), { method: "PUT", body: patch });
+    $("#vod-saved").textContent = "Saved.";
+    vods = await api(ch("/api/vods"));
+    fillVodForm();
+    renderVods();
+  } catch (err) {
+    $("#vod-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#vod-saved").textContent = ""), 4000);
+});
+$("#refresh-vods").addEventListener("click", () => loadVods().catch((err) => alert(err.message)));
 
 /* ---------- Logs ---------- */
 async function loadLogs() {
