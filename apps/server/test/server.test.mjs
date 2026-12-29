@@ -1,7 +1,7 @@
 // Run with: npm test -w @foreverstream/server  (builds first, then uses Node's test runner)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, mkdtempSync, mkdirSync, existsSync, renameSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, existsSync, readFileSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +15,7 @@ const { UserStore } = await load("users.js");
 const { redactKeys, Streamer } = await load("streamer.js");
 const { Playlist } = await load("playlist.js");
 const { Library } = await load("library.js");
+const { docsUrl } = await load("http.js");
 
 const tmp = (name) => mkdtempSync(path.join(tmpdir(), `fs-${name}-`));
 
@@ -39,6 +40,20 @@ test("settings keep values that go into ffmpeg within known choices", () => {
   assert.equal(s.output.audioBitrateKbps, 320);
   assert.equal(s.output.restartAfterHours, 47.9);
   assert.equal(s.playback.order, "sequential");
+});
+
+test("DOCS_URL only links to web addresses", () => {
+  assert.equal(docsUrl(" https://example.com/ "), "https://example.com");
+  for (const bad of ["", "example.com", "javascript:alert(1)", "https://"]) assert.equal(docsUrl(bad), null);
+});
+
+test("dashboard help covers tabs that exist and guides that exist", async () => {
+  const { HELP } = await import(path.join(here, "..", "public", "help.js"));
+  const html = readFileSync(path.join(here, "..", "public", "index.html"), "utf8");
+  for (const [tab, help] of Object.entries(HELP)) {
+    assert.ok(html.includes(`data-tab="${tab}"`), `no tab called ${tab}`);
+    assert.ok(existsSync(path.join(here, "..", "..", "web", "app", "docs", help.guide, "page.tsx")), `no guide called ${help.guide}`);
+  }
 });
 
 test("stream keys are hidden in log lines", () => {

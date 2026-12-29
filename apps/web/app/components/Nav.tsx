@@ -9,6 +9,7 @@ import { REPO_URL } from "../site";
 const links = [
   { href: "/#features", label: "Features" },
   { href: "/#how", label: "How it works" },
+  { href: "/docs", label: "Docs" },
   { href: "/self-host", label: "Self-host" },
   { href: "/#hosted", label: "Hosted" },
   { href: "/extension", label: "Extension" },

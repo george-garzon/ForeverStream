@@ -4,7 +4,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 
 | Part | Folder | What it is |
 |---|---|---|
-| Website | `apps/web` | Next.js marketing site and docs: landing page, self-host guide, extension page |
+| Website | `apps/web` | Next.js marketing site and docs: landing page, feature guides, self-host guide, extension page |
 | Server | `apps/server` | The 24/7 streaming app with a web dashboard (email-code sign-in, team accounts, analytics) |
 | Desktop app | `apps/desktop` | Windows app (preview): the server and dashboard in one installer, playing recordings straight from your PC |
 | Extension | `apps/extension` | Chrome extension: now playing, up next, live badge and go-live notifications |
@@ -84,6 +84,8 @@ A customer whose video storage you host gets a public page at `/channel/<name>` 
 Remove `storage` and the page goes offline at once; links to videos already open keep playing for up to a day. Everything in the folder is offered to that customer, so never give two customers the same one.
 
 Full setup, settings and API reference: the self-host page of the website (`apps/web/app/self-host/page.tsx`).
+
+How each feature works: the guides at `/docs` on the website (`apps/web/app/docs`). The dashboard has a short version on each tab (`apps/server/public/help.js`); set `DOCS_URL` to the website's address to link them to the full guides. When a feature changes, update both.
 
 ## Use it responsibly
 

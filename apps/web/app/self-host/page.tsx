@@ -21,6 +21,7 @@ export default function SelfHost() {
         One container plays your library around the clock, sends it to every platform you add, and serves the dashboard and the status feed the
         extension reads.
       </p>
+      <p>This page covers installing and connecting everything. For how each feature works day to day, read the <a href="/docs">feature guides</a>.</p>
 
       <h2>1. Install</h2>
       <h3>With Docker (recommended)</h3>
@@ -238,6 +239,7 @@ docker compose --profile clips up -d --build`}</pre>
           <tr><td><code className="inline">SMTP_URL</code></td><td>none</td><td>Mail server for sign-in codes, for example <code className="inline">smtps://user:pass@smtp.example.com:465</code>.</td></tr>
           <tr><td><code className="inline">MAIL_FROM</code></td><td>ForeverStream</td><td>Sender of sign-in emails.</td></tr>
           <tr><td><code className="inline">COOKIE_SECURE</code></td><td>false</td><td>Set to true when the dashboard is on HTTPS.</td></tr>
+          <tr><td><code className="inline">DOCS_URL</code></td><td>none</td><td>Address of the ForeverStream website, for example <code className="inline">https://example.com</code>. Adds links from the dashboard&apos;s help to the full guides.</td></tr>
           <tr><td><code className="inline">PORT</code></td><td>8080</td><td>Port for the dashboard and API.</td></tr>
           <tr><td><code className="inline">DATA_DIR</code></td><td>./data</td><td>Settings, library and playback position.</td></tr>
           <tr><td><code className="inline">MEDIA_DIR</code></td><td>./media</td><td>Holds one folder of videos per channel.</td></tr>

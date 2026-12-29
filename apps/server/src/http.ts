@@ -247,6 +247,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
       sessions: auth.user ? users.sessionsFor(auth.user.id, auth.sessionToken ?? undefined) : [],
       mailConfigured: mailer.configured,
       desktop: ctx.env.desktop,
+      docsUrl: docsUrl(),
     });
   }
   const mySession = /^\/api\/me\/sessions\/([a-f0-9]{16})$/.exec(p);
@@ -331,6 +332,12 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
 let portsOf: (ch: Channel) => number[] = () => [];
 function channelsPorts(ch: Channel): number[] {
   return portsOf(ch);
+}
+
+/** The website that holds the full guides (DOCS_URL), for links in the dashboard's help. Null when unset or not a web address. */
+export function docsUrl(raw = process.env.DOCS_URL ?? ""): string | null {
+  const url = raw.trim().replace(/\/+$/, "");
+  return /^https?:\/\/[^/]/i.test(url) && URL.canParse(url) ? url : null;
 }
 
 /** Auto clips: checks the role, adds what the clipper needs to know about the channel's videos, then forwards. */

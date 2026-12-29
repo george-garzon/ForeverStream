@@ -21,11 +21,12 @@ export async function POST(request: Request) {
   if (!allowSend(email, request.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? ""))
     return reply(429, "Too many codes requested. Wait a minute and try again.");
 
-  const code = createCode(email, body.mode === "register");
   if (!canMail) {
-    console.warn(`[accounts] SMTP_URL is not set. ${code ? `Code for ${email}: ${code}` : `${email} has no account.`}`);
+    // Development only (production returned above): always print a code, so logging in also works for a new address.
+    console.warn(`[accounts] Email is not set up. Code for ${email}: ${createCode(email, true)}`);
     return reply(200);
   }
+  const code = createCode(email, body.mode === "register");
   try {
     await nodemailer.createTransport(SMTP_URL).sendMail({
       from,

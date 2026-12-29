@@ -103,7 +103,7 @@ img, svg { display: block; }
 }
 .wordmark { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 19px; letter-spacing: -0.03em; }
 .nav-links { display: flex; gap: 26px; list-style: none; margin: 0 0 0 12px; padding: 0; }
-.nav-links a { text-decoration: none; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--solid); transition: color 150ms var(--ease); }
+.nav-links a { white-space: nowrap; text-decoration: none; font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--solid); transition: color 150ms var(--ease); }
 .nav-links a:hover { color: var(--ink-3); }
 .nav-actions { margin-left: auto; display: flex; gap: 10px; align-items: center; }
 .theme-toggle { flex: none; display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--solid); cursor: pointer; transition: background 200ms var(--ease); }
@@ -494,6 +494,41 @@ code.inline { font-family: var(--mono); font-size: 0.875em; padding: 2px 6px; bo
 .doc th { font-weight: 500; color: var(--ink); }
 .doc td { color: var(--ink-2); }
 
+.doc :is(p, li, td) a { color: var(--tone-ink); text-underline-offset: 3px; }
+
+/* ---------- Feature guides (/docs): a sidebar beside a .doc article ---------- */
+.docs { display: grid; grid-template-columns: 220px minmax(0, 800px); justify-content: center; gap: 0 56px; padding: 0 20px; }
+.docs .doc { width: 100%; margin: 0; padding-right: 0; padding-left: 0; }
+.docs-nav { position: sticky; top: 92px; align-self: start; max-height: calc(100vh - 108px); margin-top: 88px; padding-bottom: 24px; overflow-y: auto; font-size: 14px; }
+.docs-nav p { margin: 0 0 8px; padding: 0 12px; font-weight: 500; color: var(--ink); }
+.docs-nav ul { list-style: none; margin: 0 0 24px; padding: 0; }
+.docs-nav a { display: block; padding: 7px 12px; border-radius: 10px; color: var(--ink-2); text-decoration: none; transition: background 150ms var(--ease), color 150ms var(--ease); }
+.docs-nav a:hover { color: var(--ink); background: var(--panel); }
+.docs-nav [aria-current] { color: var(--ink); font-weight: 500; background: var(--surface); box-shadow: var(--ring); }
+.docs-nav a:focus-visible { outline-offset: -2px; }
+.doc .docs-toc { margin-top: 32px; }
+.doc .docs-toc ul { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+.doc .docs-toc li { margin: 0; font-size: 14px; }
+.doc .docs-toc a { display: block; padding: 5px 12px; border-radius: 999px; background: var(--tone-wash); text-decoration: none; }
+.doc .docs-toc a:hover { text-decoration: underline; }
+.docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 72px; }
+.docs-pager a { padding: 16px 20px; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--ring); font-weight: 500; text-decoration: none; transition: background 150ms var(--ease); }
+.docs-pager a:hover { background: var(--panel); }
+.docs-pager small { display: block; font-weight: 400; font-size: 13px; color: var(--ink-3); }
+.docs-pager .is-next { grid-column: 2; text-align: right; }
+.doc .docs-cards { list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 40px 0 0; padding: 0; }
+.doc .docs-cards li { margin: 0; }
+.doc .docs-cards a { display: grid; gap: 6px; align-content: start; height: 100%; padding: 24px; border-radius: 20px; background: var(--surface); box-shadow: var(--ring); font-size: 15px; line-height: 1.55; color: var(--ink-2); text-decoration: none; transition: background 150ms var(--ease); }
+.doc .docs-cards a:hover { background: var(--panel); }
+.docs-cards .f-icon { margin-bottom: 14px; }
+.docs-cards strong { font-size: 17px; letter-spacing: -0.01em; }
+
+/* A link from a homepage section to its guide. */
+.guide-link { margin: 20px 0 0; font-weight: 500; font-size: 15px; }
+.guide-link a { display: inline-flex; align-items: center; gap: 6px; color: var(--tone-ink); text-decoration: none; }
+.guide-link a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.guide-link svg { width: 16px; height: 16px; }
+
 /* ---------- Log in, register, account ---------- */
 .auth { position: relative; min-height: 100vh; min-height: 100svh; padding: 88px 16px; display: grid; place-items: center; background: var(--ground); }
 .auth-home { position: absolute; top: 40px; left: 40px; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; transition: color 150ms var(--ease); }
@@ -700,6 +735,10 @@ body:has(.not-found, .auth, .dash) :is(.nav-wrap, .footer) { display: none; }
 .not-found-help a:hover { text-decoration: underline; }
 
 /* ---------- Responsive ---------- */
+@media (max-width: 1240px) {
+  .nav-links { gap: 20px; }
+  .nav-actions .btn-text { display: none; }
+}
 @media (min-width: 961px) and (max-width: 1080px) {
   .phone-stage .clip-phone { --s: 0.44; }
 }
@@ -721,6 +760,11 @@ body:has(.not-found, .auth, .dash) :is(.nav-wrap, .footer) { display: none; }
   .footer-grid { grid-template-columns: 1fr 1fr; }
   .ch-covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ch-videos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .docs { grid-template-columns: minmax(0, 1fr); }
+  .docs-nav { position: static; max-height: none; margin-top: 32px; padding-bottom: 0; }
+  .docs-nav p { display: none; }
+  .docs-nav ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
+  .docs .doc { padding-top: 40px; }
 }
 @media (max-width: 640px) {
   :root { --gutter: 10px; }
@@ -763,6 +807,7 @@ body:has(.not-found, .auth, .dash) :is(.nav-wrap, .footer) { display: none; }
   .clip-meter { width: 100%; }
   .faq details p { margin-right: 0; }
   .doc table { display: block; overflow-x: auto; }
+  .doc .docs-cards { grid-template-columns: 1fr; }
   .cta { padding-bottom: 112px; }
 }
 /* Hosted account on a phone: channels on top, then the page, with the dock and tabs under the thumb. */

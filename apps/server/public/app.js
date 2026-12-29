@@ -1,4 +1,5 @@
 // ForeverStream dashboard. Plain JS, no build step.
+import { HELP } from "./help.js";
 // Open /?demo to preview the dashboard with sample data and no server calls.
 if (new URLSearchParams(location.search).has("demo")) await import("./demo.js");
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -164,6 +165,22 @@ function applyRole() {
     $("#library-empty").textContent = "No videos yet. Add a folder with your recordings.";
     $("#auto-start-label").textContent = "Start streaming when ForeverStream opens";
   }
+  showHelp($('.tabs [aria-selected="true"]').dataset.tab);
+}
+
+/* ---------- Help ---------- */
+/** Show the help for a tab, closed. The full guide is linked when the server knows where the website is (DOCS_URL). */
+function showHelp(tab) {
+  const help = HELP[tab];
+  const box = $("#help");
+  box.hidden = !help;
+  box.open = false;
+  if (!help) return;
+  $("#help-title").textContent = help.title;
+  $("#help-points").replaceChildren(...help.points.map((p) => el("li", {}, p)));
+  const link = $("#help-link");
+  link.hidden = !me?.docsUrl;
+  if (me?.docsUrl) link.href = `${me.docsUrl}/docs${help.guide && `/${help.guide}`}`;
 }
 
 /* ---------- Tabs ---------- */
@@ -171,6 +188,7 @@ $$(".tabs button").forEach((b) =>
   b.addEventListener("click", () => {
     $$(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
     $$("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
+    showHelp(b.dataset.tab);
     if (b.dataset.tab === "logs") loadLogs();
     if (b.dataset.tab === "library") loadLibrary();
     if (b.dataset.tab === "analytics") loadAnalytics();
@@ -1357,6 +1375,7 @@ async function boot() {
   $("#login").hidden = true;
   $("#app").hidden = false;
   applyRole();
+  // First, so a browser that has never been here has a channel to ask for.
   await loadChannels();
   await loadChannelData();
 }

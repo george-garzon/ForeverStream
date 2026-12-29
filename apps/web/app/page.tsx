@@ -49,7 +49,7 @@ const libraryFeatures = [
   { icon: <IconLibrary />, title: "Any video you own.", body: "Drop files in a folder, paste a direct link, or import a past broadcast from YouTube or Twitch." },
   { icon: <IconShuffle />, title: "Your play order.", body: "Oldest to newest, newest first, shuffle, or a weighted shuffle that keeps repeats far apart." },
   { icon: <IconFilm />, title: "Stinger between videos.", body: "Play a short intro clip between every rerun so viewers know a new one is starting." },
-  { icon: <IconClock />, title: "Pin a schedule.", body: "Queue a video for a time slot, or bump one to play next from the dashboard." },
+  { icon: <IconClock />, title: "Plan the week.", body: "Play a folder at set times, or bump one video to play next from the dashboard." },
   { icon: <IconGauge />, title: "Pick your quality.", body: "Stream your files as they are, or re-encode to 720p30, 1080p30 or 1080p60 with one setting." },
   { icon: <IconLoop />, title: "It never runs dry.", body: "When the library ends, the rotation starts again, reshuffled if you like." },
 ];
@@ -140,6 +140,7 @@ export default function Home() {
               Point ForeverStream at your videos and it builds a <span className="hl">playlist that never ends</span>.
               Nothing to babysit and nothing to restart.
             </p>
+            <p className="guide-link"><a href="/docs/library">How the library works <IconArrow /></a></p>
           </div>
           <ul className="feature-list">
             {libraryFeatures.map((f) => (
@@ -165,6 +166,7 @@ export default function Home() {
               ForeverStream watches your main channel and <span className="hl">sends your night owls to you</span> the
               moment you start, then keeps chat friendly while you are away.
             </p>
+            <p className="guide-link"><a href="/docs/chat">How the bot and alerts work <IconArrow /></a></p>
             <ul className="feature-rows">
               {chatFeatures.map((f) => (
                 <li key={f.title}>
@@ -237,6 +239,7 @@ export default function Home() {
               Everyone signs in with a <span className="hl">code sent to their email</span>, no passwords to share, and sees
               the numbers that tell you the channel is working.
             </p>
+            <p className="guide-link"><a href="/docs/team">How roles and channels work <IconArrow /></a></p>
           </div>
           <div className="grid-2">
             <div className="card">
@@ -361,6 +364,7 @@ export default function Home() {
               ForeverStream encodes once and <span className="hl">sends the same stream to several places</span> at the
               same time, so extra platforms cost you no extra CPU.
             </p>
+            <p className="guide-link"><a href="/docs/broadcast">How destinations and quality work <IconArrow /></a></p>
           </div>
           <div className="grid-4">
             {[
@@ -389,6 +393,7 @@ export default function Home() {
               A 24/7 channel is only worth it if it is <span className="hl">actually there at 4 a.m.</span> These are the
               parts that keep it there.
             </p>
+            <p className="guide-link"><a href="/docs/broadcast#restarts">How restarts and recovery work <IconArrow /></a></p>
           </div>
           <div className="grid-2">
             {stayOnAir.map((s) => (

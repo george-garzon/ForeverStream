@@ -23,8 +23,9 @@ export function Footer() {
             </ul>
           </div>
           <div>
-            <h4>Self-host</h4>
+            <h4>Docs</h4>
             <ul>
+              <li><a href="/docs">Feature guides</a></li>
               <li><a href="/self-host">Install guide</a></li>
               <li><a href="/self-host#config">Configuration</a></li>
               <li><a href="/self-host#api">API</a></li>
