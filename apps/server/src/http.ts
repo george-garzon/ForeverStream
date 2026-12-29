@@ -221,7 +221,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
     return send(res, 200, { user: result.user }, { "Set-Cookie": sessionCookie(req, result.token, 30 * 86400) });
   }
   if (p === "/api/auth/setup" && method === "GET") {
-    return send(res, 200, { hasUsers: users.users.length > 0, mailConfigured: mailer.configured });
+    return send(res, 200, { hasUsers: users.users.length > 0, mailConfigured: mailer.configured, desktop: ctx.env.desktop });
   }
 
   const auth = authenticate(ctx, req);

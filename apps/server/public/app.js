@@ -79,15 +79,26 @@ function ask(label, value = "") {
 let loginEmail = "";
 function showLogin(message = "") {
   $("#app").hidden = true;
-  $("#login").hidden = false;
   $("#login-error").textContent = message;
   fetch("/api/auth/setup").then((r) => r.json()).then((s) => {
     const hint = $("#setup-hint");
+    if (s.desktop) {
+      // The desktop app has no accounts or codes. Its own window signs in by itself.
+      for (const id of ["#email-form", "#code-form", "#token-form", "#toggle-token"]) $(id).hidden = true;
+      $("#login-title").textContent = "Open the ForeverStream app to use this dashboard";
+      $("#login-error").textContent = "";
+      hint.hidden = false;
+      hint.textContent = `ForeverStream is running on this ${device}. The dashboard opens in the app's own window, already signed in.`;
+      return;
+    }
     hint.hidden = s.hasUsers && s.mailConfigured;
     hint.textContent = !s.hasUsers
       ? "No accounts yet. Sign in with the admin token first, then add your email on the Team tab."
       : "This server has no mail settings yet, so sign-in codes are printed in the server's console output.";
-  }).catch(() => {});
+  }).catch(() => {}).finally(() => {
+    // Shown once we know which version to show, unless a sign-in went through meanwhile.
+    if ($("#app").hidden) $("#login").hidden = false;
+  });
 }
 function loginStep(step) {
   $("#email-form").hidden = step !== "email";
