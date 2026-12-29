@@ -228,6 +228,19 @@ img, svg { display: block; }
 .popup-actions { display: flex; gap: 8px; padding: 12px 14px; }
 .pill-live { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border-radius: 999px; background: #fff1ed; color: #c5361c; font: 600 11px var(--sans); }
 
+/* ---------- Auto clips (coming soon) ---------- */
+.clip-stage { position: relative; display: grid; grid-template-columns: auto 1fr; gap: 20px; align-items: end; padding: 32px; border-radius: var(--radius-lg); border: 1px solid var(--line); background: linear-gradient(180deg, #fff1ed, var(--ground)); }
+.clip-phone { position: relative; width: 200px; aspect-ratio: 9 / 16; border-radius: 26px; background: #0e0d22; border: 6px solid #141414; overflow: hidden; display: grid; grid-template-rows: 38% 1fr; }
+.clip-cam { background: radial-gradient(40% 50% at 50% 60%, #6a4c86, transparent 70%), linear-gradient(160deg, #2a2361, #17153a); }
+.clip-game { background: radial-gradient(60% 50% at 30% 60%, #b5576a, transparent 70%), linear-gradient(160deg, #3b2f7a, #0e0d22); border-top: 2px solid #ffffff22; }
+.clip-caption { position: absolute; left: 10px; right: 10px; bottom: 16px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,.92); font: 600 12px var(--sans); text-align: center; }
+.clip-soon { position: absolute; top: 10px; left: 10px; z-index: 1; height: 22px; display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px; background: var(--live); color: #fff; font: 600 11px var(--sans); }
+.clip-meter small { display: block; font: 600 11px var(--sans); color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+.clip-bars { height: 140px; display: flex; align-items: flex-end; gap: 2px; }
+.clip-bars i { flex: 1; background: var(--line-strong); border-radius: 4px 4px 0 0; }
+.clip-bars i.hot { background: var(--live); }
+@media (max-width: 640px) { .clip-stage { grid-template-columns: 1fr; justify-items: center; } .clip-meter { width: 100%; } }
+
 /* ---------- Flow diagram ---------- */
 .flow { margin-top: 56px; display: grid; grid-template-columns: 1fr 40px 1fr 40px 1fr 40px 1fr; align-items: stretch; }
 .flow-step { padding: 22px; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--surface); }

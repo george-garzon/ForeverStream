@@ -1,0 +1,185 @@
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { Analytics } from "./analytics.js";
+import { Community } from "./community.js";
+import { SettingsStore, type Env } from "./config.js";
+import { Library } from "./library.js";
+import { logger } from "./log.js";
+import { Playlist } from "./playlist.js";
+import { Streamer } from "./streamer.js";
+
+const log = logger("channels");
+
+export interface ChannelMeta {
+  id: string;
+  /** URL-safe name, also the channel's media folder name. */
+  slug: string;
+  name: string;
+  createdAt: string;
+}
+
+/** Everything one 24/7 channel needs. Each channel has its own media folder, library, settings and stream. */
+export class Channel {
+  settings: SettingsStore;
+  library: Library;
+  playlist: Playlist;
+  streamer: Streamer;
+  analytics: Analytics;
+  community: Community;
+  dataDir: string;
+  mediaDir: string;
+
+  constructor(public meta: ChannelMeta, env: Env) {
+    this.dataDir = path.join(env.dataDir, "channels", meta.id);
+    this.mediaDir = path.join(env.mediaDir, meta.slug);
+    mkdirSync(this.dataDir, { recursive: true });
+    mkdirSync(this.mediaDir, { recursive: true });
+    const chEnv: Env = { ...env, dataDir: this.dataDir, mediaDir: this.mediaDir };
+    const tag = meta.slug;
+    this.settings = new SettingsStore(this.dataDir);
+    if (this.settings.settings.channelName === "My 24/7 channel") this.settings.update({ channelName: meta.name });
+    this.library = new Library(chEnv, `library:${tag}`);
+    this.playlist = new Playlist(this.library, this.dataDir, () => this.settings.settings.playback.order, () => this.settings.settings.playback.repeatGap);
+    this.streamer = new Streamer(chEnv, this.library, this.playlist, () => this.settings.settings, `stream:${tag}`);
+    this.analytics = new Analytics(this.dataDir);
+    this.community = new Community(() => this.settings.settings, this.streamer, this.playlist, this.analytics, `community:${tag}`);
+
+    this.settings.onChange((next, prev) => {
+      this.community.configure();
+      if (next.playback.order !== prev.playback.order) this.playlist.rebuild();
+      const destsChanged = JSON.stringify(next.destinations) !== JSON.stringify(prev.destinations);
+      const outputChanged = JSON.stringify({ ...next.output, restartAfterHours: 0 }) !== JSON.stringify({ ...prev.output, restartAfterHours: 0 });
+      if ((destsChanged || outputChanged) && this.streamer.state !== "stopped") void this.streamer.restart("output settings changed", 2);
+    });
+    this.streamer.on("item", (now: { isStinger: boolean }) => !now.isStinger && this.analytics.count("plays"));
+    this.streamer.on("restart", () => this.analytics.count("restarts"));
+    this.streamer.on("failure", () => this.analytics.count("errors"));
+  }
+
+  async init(): Promise<void> {
+    await this.library.scan();
+    this.community.configure();
+    if (this.settings.settings.autoStart) {
+      this.streamer.start().catch((err) => log.warn(`${this.meta.slug}: auto start skipped: ${(err as Error).message}`));
+    }
+  }
+
+  tick(): void {
+    if (this.streamer.state === "on-air") {
+      const now = this.streamer.now;
+      this.analytics.onAir(10, now && !now.isStinger ? now.item.id : null);
+    }
+  }
+
+  shutdown(): void {
+    this.streamer.stop();
+    this.analytics.close();
+    this.community.close();
+  }
+}
+
+export function slugify(name: string): string {
+  return name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "channel";
+}
+
+export class ChannelManager {
+  channels: Channel[] = [];
+  private file: string;
+
+  constructor(private env: Env) {
+    this.file = path.join(env.dataDir, "channels.json");
+  }
+
+  async load(): Promise<void> {
+    let metas: ChannelMeta[] = [];
+    if (existsSync(this.file)) {
+      try {
+        metas = JSON.parse(readFileSync(this.file, "utf8"));
+      } catch (err) {
+        log.error(`Could not read channels.json: ${(err as Error).message}`);
+      }
+    }
+    if (metas.length === 0) metas = [this.migrateOrDefault()];
+    for (const meta of metas) {
+      const ch = new Channel(meta, this.env);
+      this.channels.push(ch);
+      await ch.init();
+    }
+    this.save();
+  }
+
+  /**
+   * First start: make a "main" channel. A single-channel install from before channels existed keeps
+   * its settings, library and position, and its videos are moved into the channel's media folder.
+   */
+  private migrateOrDefault(): ChannelMeta {
+    const meta: ChannelMeta = { id: randomUUID(), slug: "my-channel", name: "My 24/7 channel", createdAt: new Date().toISOString() };
+    const chData = path.join(this.env.dataDir, "channels", meta.id);
+    const old = ["settings.json", "library.json", "playlist.json", "analytics.json"].filter((f) => existsSync(path.join(this.env.dataDir, f)));
+    if (old.length) {
+      mkdirSync(chData, { recursive: true });
+      for (const f of old) renameSync(path.join(this.env.dataDir, f), path.join(chData, f));
+      const target = path.join(this.env.mediaDir, meta.slug);
+      mkdirSync(target, { recursive: true });
+      for (const name of readdirSync(this.env.mediaDir)) {
+        if (name === meta.slug || name.startsWith(".")) continue;
+        renameSync(path.join(this.env.mediaDir, name), path.join(target, name));
+      }
+      try {
+        const s = JSON.parse(readFileSync(path.join(chData, "settings.json"), "utf8"));
+        if (typeof s.channelName === "string") meta.name = s.channelName;
+      } catch { /* keep default name */ }
+      log.info(`Moved the existing setup into the channel "${meta.name}"`);
+    }
+    return meta;
+  }
+
+  save(): void {
+    const tmp = this.file + ".tmp";
+    writeFileSync(tmp, JSON.stringify(this.channels.map((c) => c.meta), null, 2));
+    renameSync(tmp, this.file);
+  }
+
+  find(idOrSlug: string): Channel | undefined {
+    return this.channels.find((c) => c.meta.id === idOrSlug || c.meta.slug === idOrSlug);
+  }
+
+  async create(name: unknown, slug?: unknown): Promise<Channel> {
+    if (typeof name !== "string" || !name.trim()) throw new Error("Give the channel a name");
+    let base = slugify(typeof slug === "string" && slug.trim() ? slug : name);
+    if (base === "deleted") base = "channel";
+    let candidate = base;
+    for (let i = 2; this.find(candidate); i++) candidate = `${base}-${i}`;
+    const meta: ChannelMeta = { id: randomUUID(), slug: candidate, name: name.trim().slice(0, 80), createdAt: new Date().toISOString() };
+    const ch = new Channel(meta, this.env);
+    this.channels.push(ch);
+    await ch.init();
+    this.save();
+    log.info(`Created channel ${meta.name} (${meta.slug})`);
+    return ch;
+  }
+
+  rename(ch: Channel, name: unknown): void {
+    if (typeof name !== "string" || !name.trim()) throw new Error("Give the channel a name");
+    ch.meta.name = name.trim().slice(0, 80);
+    ch.settings.update({ channelName: ch.meta.name });
+    this.save();
+  }
+
+  /**
+   * Removes a stopped channel from the server. Its settings and stats are moved to data/channels/deleted,
+   * and its media folder is left untouched, so nothing is lost by mistake.
+   */
+  remove(ch: Channel): void {
+    if (this.channels.length <= 1) throw new Error("A server needs at least one channel");
+    if (ch.streamer.state !== "stopped") throw new Error("Stop the channel before you remove it");
+    ch.shutdown();
+    const trash = path.join(this.env.dataDir, "channels", "deleted");
+    mkdirSync(trash, { recursive: true });
+    renameSync(ch.dataDir, path.join(trash, `${ch.meta.slug}-${Date.now()}`));
+    this.channels = this.channels.filter((c) => c !== ch);
+    this.save();
+    log.info(`Removed channel ${ch.meta.name}; its videos are still in ${ch.mediaDir}`);
+  }
+}

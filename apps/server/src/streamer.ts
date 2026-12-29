@@ -5,7 +5,6 @@ import { run, type Library, type LibraryItem } from "./library.js";
 import { logger } from "./log.js";
 import type { Playlist } from "./playlist.js";
 
-const log = logger("stream");
 
 const QUALITY: Record<Exclude<Settings["output"]["quality"], "copy">, { w: number; h: number; fps: number }> = {
   "720p30": { w: 1280, h: 720, fps: 30 },
@@ -40,6 +39,7 @@ export function destinationTarget(d: Destination): string {
  * current video resumes from where it was.
  */
 export class Streamer extends EventEmitter {
+  private log: ReturnType<typeof logger>;
   state: StreamState = "stopped";
   now: NowPlaying | null = null;
   sessionStartedAt: number | null = null;
@@ -58,8 +58,10 @@ export class Streamer extends EventEmitter {
     private library: Library,
     private playlist: Playlist,
     private getSettings: () => Settings,
+    scope = "stream",
   ) {
     super();
+    this.log = logger(scope);
   }
 
   get positionSec(): number {
@@ -102,7 +104,7 @@ export class Streamer extends EventEmitter {
   /** Stop the current video and move on. */
   skip(): void {
     if (!this.producer || !this.now) return;
-    log.info(`Skipping ${this.now.item.title}`);
+    this.log.info(`Skipping ${this.now.item.title}`);
     this.expectedExit.add(this.producer);
     this.producer.kill("SIGTERM");
     this.producer = null;
@@ -113,7 +115,7 @@ export class Streamer extends EventEmitter {
   /** End the current broadcast and start a new one, resuming the same video. */
   async restart(reason: string, gapSec = this.getSettings().output.restartGapSec): Promise<void> {
     if (!this.wantRunning) return;
-    log.info(`Restarting broadcast: ${reason}`);
+    this.log.info(`Restarting broadcast: ${reason}`);
     this.emit("restart", reason);
     const resume = this.now && !this.now.isStinger ? { item: this.now.item, seekSec: this.positionSec } : null;
     this.killAll();
@@ -175,7 +177,7 @@ export class Streamer extends EventEmitter {
         const msg = line.trim();
         // Expected at every switch between videos; ffmpeg corrects them.
         if (!msg || /timestamp discontinuity|Packet corrupt|Non-monotonous DTS|out of order/.test(msg)) continue;
-        log.warn(`relay: ${msg}`);
+        this.log.warn(`relay: ${msg}`);
       }
     });
     relay.on("error", (err) => this.fail(`Could not start ffmpeg: ${err.message}`));
@@ -183,7 +185,7 @@ export class Streamer extends EventEmitter {
       if (this.expectedExit.has(relay)) return;
       this.fail(`The outgoing stream stopped (ffmpeg exit ${code})`);
     });
-    log.info(`Broadcast started to ${dests.map((d) => d.name).join(", ")}`);
+    this.log.info(`Broadcast started to ${dests.map((d) => d.name).join(", ")}`);
     this.emit("session", this.sessionStartedAt);
     if (resume) await this.play(resume.item, resume.seekSec, false);
     else await this.playNext();
@@ -192,14 +194,14 @@ export class Streamer extends EventEmitter {
   private fail(message: string): void {
     if (!this.wantRunning) return;
     this.lastError = message;
-    log.error(message);
+    this.log.error(message);
     this.emit("failure", message);
     this.setState("error");
     const resume = this.now && !this.now.isStinger ? { item: this.now.item, seekSec: this.positionSec } : null;
     this.killAll();
     const delay = this.retryDelayMs;
     this.retryDelayMs = Math.min(this.retryDelayMs * 2, 60_000);
-    log.info(`Retrying in ${Math.round(delay / 1000)}s`);
+    this.log.info(`Retrying in ${Math.round(delay / 1000)}s`);
     setTimeout(() => {
       if (this.wantRunning && this.state === "error") void this.startSession(resume);
     }, delay);
@@ -265,7 +267,7 @@ export class Streamer extends EventEmitter {
     producer.stdout!.pipe(relay.stdin!, { end: false });
     let stderr = "";
     producer.stderr!.on("data", (d: Buffer) => (stderr = (stderr + d).slice(-2000)));
-    producer.on("error", (err) => log.error(`Could not start ffmpeg: ${err.message}`));
+    producer.on("error", (err) => this.log.error(`Could not start ffmpeg: ${err.message}`));
     producer.on("exit", (code) => {
       producer.stdout?.unpipe(relay.stdin!);
       if (this.expectedExit.has(producer)) return;
@@ -274,7 +276,7 @@ export class Streamer extends EventEmitter {
       const ranSec = (Date.now() - (this.now?.startedAt ?? Date.now())) / 1000;
       if (code !== 0) {
         const reason = stderr.trim().split("\n").pop() || `ffmpeg exit ${code}`;
-        log.warn(`Problem playing ${item.title}: ${reason}`);
+        this.log.warn(`Problem playing ${item.title}: ${reason}`);
         if (ranSec < 5) this.library.markError(item.id, reason);
       } else if (!isStinger) {
         this.library.markPlayed(item.id);
@@ -284,7 +286,7 @@ export class Streamer extends EventEmitter {
 
     this.retryDelayMs = 2000;
     this.setState("on-air");
-    log.info(`${isStinger ? "Stinger" : "Now playing"}: ${item.title}${seek ? ` from ${Math.round(seek)}s` : ""}`);
+    this.log.info(`${isStinger ? "Stinger" : "Now playing"}: ${item.title}${seek ? ` from ${Math.round(seek)}s` : ""}`);
     if (!isStinger) this.playlist.savePosition(item.id, seek);
     this.emit("item", this.now);
   }

@@ -18,6 +18,7 @@ export function Footer() {
               <li><a href="/#features">Features</a></li>
               <li><a href="/#how">How it works</a></li>
               <li><a href="/extension">Chrome extension</a></li>
+              <li><a href="/#clips">Auto clips (coming soon)</a></li>
             </ul>
           </div>
           <div>

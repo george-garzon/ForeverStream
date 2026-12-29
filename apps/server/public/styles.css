@@ -78,6 +78,17 @@ td.actions .btn { margin-left: 6px; }
 .jobs li { padding: 8px 12px; border-radius: 10px; background: var(--panel); }
 .logs { margin: 16px 0 0; max-height: 60vh; overflow: auto; padding: 14px; border-radius: 12px; background: #111018; color: #e8e6f5; font: 12px/1.6 var(--mono); white-space: pre-wrap; }
 
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.channel-pick select { height: 34px; border-radius: 10px; font-weight: 600; letter-spacing: -0.01em; max-width: 220px; }
+.channel-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.channel-row { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); font: 14px var(--sans); color: var(--ink); cursor: pointer; text-align: left; }
+.channel-row:hover { border-color: var(--line-strong); }
+.channel-row.current { border-color: var(--ink); }
+.channel-row .muted { margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot-sm { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; }
+.dot-sm.on-air { background: var(--live); }
+.dot-sm.error, .dot-sm.restarting, .dot-sm.starting { background: #f79009; }
+#channel-form input { flex: 1 1 260px; }
 .stack-sm { display: grid; gap: 12px; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); font: 500 13px var(--sans); cursor: pointer; justify-self: start; }
 .link:hover { text-decoration: underline; }

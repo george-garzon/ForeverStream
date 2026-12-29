@@ -31,7 +31,7 @@ export async function poll() {
   }
   const { status: prev } = await chrome.storage.local.get("status");
   try {
-    const status = await fetchStatus(cfg.serverUrl);
+    const status = await fetchStatus(cfg.serverUrl, cfg.channel);
     await chrome.storage.local.set({ status, statusAt: Date.now(), statusError: null });
     await setBadge(status, null);
     if (cfg.notifyLive && status.main?.live && prev && prev.main && !prev.main.live) {

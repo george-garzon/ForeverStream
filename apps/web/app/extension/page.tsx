@@ -19,6 +19,7 @@ export default function Extension() {
 
       <h2>What it does</h2>
       <ul>
+        <li>Follows the channel you pick, when your server runs several.</li>
         <li>The badge reads <strong>24/7</strong> while reruns are on air and <strong>LIVE</strong> while the main channel is live.</li>
         <li>The popup shows now playing with progress, up next, the current chat vote and the main channel.</li>
         <li>A desktop notification when the main channel goes live, and optionally when a new rerun starts.</li>

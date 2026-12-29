@@ -3,13 +3,9 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import type { Analytics } from "./analytics.js";
-import type { Env, SettingsStore } from "./config.js";
-import type { Community } from "./community.js";
-import type { Library } from "./library.js";
+import type { Channel, ChannelManager } from "./channels.js";
+import type { Env } from "./config.js";
 import { logger, recentLogs } from "./log.js";
-import type { Playlist } from "./playlist.js";
-import type { Streamer } from "./streamer.js";
 import type { Mailer } from "./mailer.js";
 import { atLeast, normalizeEmail, type Role, type User, type UserStore } from "./users.js";
 
@@ -26,14 +22,9 @@ const TYPES: Record<string, string> = {
 
 interface Ctx {
   env: Env;
-  settings: SettingsStore;
-  library: Library;
-  playlist: Playlist;
-  streamer: Streamer;
-  community: Community;
+  channels: ChannelManager;
   users: UserStore;
   mailer: Mailer;
-  analytics: Analytics;
 }
 
 interface Auth {
@@ -119,13 +110,26 @@ function tooManyVerifies(ip: string): boolean {
   return recent.length > 30;
 }
 
-export function publicStatus(ctx: Ctx) {
-  const { streamer, playlist, community, settings } = ctx;
+export function channelSummary(ch: Channel) {
+  return {
+    id: ch.meta.id,
+    slug: ch.meta.slug,
+    name: ch.meta.name,
+    state: ch.streamer.state,
+    onAir: ch.streamer.state === "on-air",
+    nowPlaying: ch.streamer.now ? ch.streamer.now.item.title : null,
+    mainLive: ch.community.main?.live ?? false,
+  };
+}
+
+export function publicStatus(ch: Channel) {
+  const { streamer, playlist, community, settings } = ch;
   const s = settings.settings;
   const now = streamer.now;
   const next = playlist.peek();
   return {
-    name: s.channelName,
+    channel: { id: ch.meta.id, slug: ch.meta.slug },
+    name: ch.meta.name,
     state: streamer.state,
     onAir: streamer.state === "on-air",
     watchUrl: s.watchUrl || null,
@@ -150,13 +154,27 @@ export function publicStatus(ctx: Ctx) {
 }
 
 async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
-  const { settings, library, playlist, streamer, users, mailer, analytics } = ctx;
+  const { channels, users, mailer } = ctx;
   const method = req.method ?? "GET";
   const p = url.pathname;
+  const cors = { "Access-Control-Allow-Origin": "*" };
 
+  // ---------- Public, read-only feeds (extension, overlays) ----------
   if (p === "/api/status" && method === "GET") {
-    analytics.count("statusHits");
-    return send(res, 200, publicStatus(ctx), { "Access-Control-Allow-Origin": "*" });
+    // The first channel, plus a list of all of them. Kept for single-channel clients.
+    const ch = channels.channels[0];
+    ch.analytics.count("statusHits");
+    return send(res, 200, { ...publicStatus(ch), channels: channels.channels.map(channelSummary) }, cors);
+  }
+  if (p === "/api/channels/public" && method === "GET") {
+    return send(res, 200, { channels: channels.channels.map(channelSummary) }, cors);
+  }
+  const statusMatch = /^\/api\/channels\/([a-z0-9-]+)\/status$/.exec(p);
+  if (statusMatch && method === "GET") {
+    const ch = channels.find(statusMatch[1]);
+    if (!ch) throw new HttpError(404, "No such channel");
+    ch.analytics.count("statusHits");
+    return send(res, 200, publicStatus(ch), cors);
   }
   if (p === "/api/health") return send(res, 200, { ok: true });
 
@@ -172,7 +190,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
     }
     if (code) {
       try {
-        await mailer.sendCode(email, code, settings.settings.channelName);
+        await mailer.sendCode(email, code, process.env.SERVER_NAME || "ForeverStream");
       } catch (err) {
         log.error(`Could not send the sign-in email: ${(err as Error).message}`);
         throw new HttpError(502, "The sign-in email couldn't be sent. Check the mail settings on the server.");
@@ -254,6 +272,54 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
     }
   }
 
+  // ---------- Channels ----------
+  if (p === "/api/channels") {
+    if (method === "GET") return send(res, 200, { channels: channels.channels.map(channelSummary) });
+    if (method === "POST") {
+      need("owner");
+      const body = await readJson(req);
+      try {
+        const ch = await channels.create(body.name, body.slug);
+        return send(res, 201, channelSummary(ch));
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+    }
+  }
+  if (p === "/api/logs" && method === "GET") {
+    need("owner");
+    return send(res, 200, { logs: recentLogs(300) });
+  }
+  const chMatch = /^\/api\/channels\/([a-z0-9-]+)(\/.*)?$/.exec(p);
+  if (chMatch) {
+    const ch = channels.find(chMatch[1]);
+    if (!ch) throw new HttpError(404, "No such channel");
+    const rest = chMatch[2] ?? "";
+    if (rest === "") {
+      need("owner");
+      try {
+        if (method === "PATCH") {
+          channels.rename(ch, (await readJson(req)).name);
+          return send(res, 200, channelSummary(ch));
+        }
+        if (method === "DELETE") {
+          channels.remove(ch);
+          return send(res, 200, { ok: true });
+        }
+      } catch (err) {
+        throw new HttpError(409, (err as Error).message);
+      }
+    }
+    return channelRoute(ch, need, req, res, url, "/api" + rest);
+  }
+  throw new HttpError(404, "Not found");
+}
+
+/** Routes for one channel. `p` is the path with /api/channels/:id replaced by /api. */
+async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingMessage, res: ServerResponse, url: URL, p: string): Promise<void> {
+  const { settings, library, playlist, streamer, analytics } = ch;
+  const method = req.method ?? "GET";
+
   // ---------- Analytics ----------
   if (p === "/api/analytics" && method === "GET") {
     const range = url.searchParams.get("range") ?? "7d";
@@ -263,8 +329,8 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
   }
 
   // Everything below changes playback or reads private settings.
-  if (method !== "GET" || p === "/api/settings" || p === "/api/logs") need("editor");
-  if (p === "/api/logs" || p === "/api/test/discord") need("owner");
+  if (method !== "GET" || p === "/api/settings") need("editor");
+  if (p === "/api/test/discord") need("owner");
 
   if (p === "/api/settings") {
     if (method === "GET") return send(res, 200, settings.redacted());
@@ -347,11 +413,10 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
     } catch (err) {
       throw new HttpError(409, (err as Error).message);
     }
-    return send(res, 200, publicStatus(ctx));
+    return send(res, 200, publicStatus(ch));
   }
-  if (p === "/api/logs" && method === "GET") return send(res, 200, { logs: recentLogs(300), lastError: streamer.lastError });
   if (p === "/api/test/discord" && method === "POST") {
-    await ctx.community.discord(`Test message from ${settings.settings.channelName} (ForeverStream).`);
+    await ch.community.discord(`Test message from ${settings.settings.channelName} (ForeverStream).`);
     return send(res, 200, { ok: true });
   }
   throw new HttpError(404, "Not found");

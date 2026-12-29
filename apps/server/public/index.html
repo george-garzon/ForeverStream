@@ -40,13 +40,16 @@
 
   <div id="app" hidden>
     <header class="top">
-      <div class="brand"><img src="/icon.svg" width="28" height="28" alt="" /> <span id="channel-name">ForeverStream</span></div>
+      <div class="brand"><img src="/icon.svg" width="28" height="28" alt="" />
+        <label class="channel-pick"><span class="sr-only">Channel</span><select id="channel-select" aria-label="Channel"></select></label>
+      </div>
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
         <button role="tab" data-tab="library">Library</button>
         <button role="tab" data-tab="destinations" data-min-role="editor">Destinations</button>
         <button role="tab" data-tab="analytics">Analytics</button>
         <button role="tab" data-tab="settings" data-min-role="editor">Settings</button>
+        <button role="tab" data-tab="channels" data-min-role="owner">Channels</button>
         <button role="tab" data-tab="team" data-min-role="owner">Team</button>
         <button role="tab" data-tab="logs" data-min-role="owner">Logs</button>
         <button role="tab" data-tab="account">Account</button>
@@ -90,6 +93,10 @@
               <p class="muted small" id="main-meta">Add Twitch details in Settings to get go-live alerts.</p>
             </div>
           </div>
+        </div>
+        <div class="card" id="all-channels-card" hidden>
+          <p class="kicker">All channels</p>
+          <ul class="channel-list" id="all-channels"></ul>
         </div>
         <div class="card" id="vote-card" hidden>
           <p class="kicker">Chat vote</p>
@@ -257,6 +264,25 @@
             <table>
               <thead><tr><th>Video</th><th>Hours on air</th></tr></thead>
               <tbody id="top-items"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Channels -->
+      <section data-panel="channels" hidden>
+        <div class="card">
+          <h2>Channels</h2>
+          <p class="muted small">Each channel has its own videos, playlist, destinations, chat bot and analytics. Its videos go in the media folder under the channel's short name. Every channel you stream at once uses its own share of the server's CPU.</p>
+          <form class="row gap wrap-row" id="channel-form">
+            <input id="channel-name" placeholder="Channel name, e.g. Speedrun archive" required aria-label="New channel name" />
+            <button class="btn btn-primary" type="submit">Add channel</button>
+          </form>
+          <p class="error" id="channel-error" role="alert"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Media folder</th><th>State</th><th></th></tr></thead>
+              <tbody id="channel-admin"></tbody>
             </table>
           </div>
         </div>

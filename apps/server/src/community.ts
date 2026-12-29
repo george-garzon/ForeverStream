@@ -7,7 +7,6 @@ import type { Playlist } from "./playlist.js";
 import type { Streamer } from "./streamer.js";
 import { Helix, TwitchChat, type ChatMessage, type LiveStatus } from "./twitch.js";
 
-const log = logger("community");
 
 export interface VoteState {
   options: { id: string; title: string; votes: number }[];
@@ -27,7 +26,10 @@ export class Community {
   /** Live status of the rerun channel itself, for viewer counts. */
   rerun: LiveStatus | null = null;
 
-  constructor(private getSettings: () => Settings, private streamer: Streamer, private playlist: Playlist, private analytics: Analytics) {
+  private log: ReturnType<typeof logger>;
+
+  constructor(private getSettings: () => Settings, private streamer: Streamer, private playlist: Playlist, private analytics: Analytics, scope = "community") {
+    this.log = logger(scope);
     streamer.on("item", (now: { item: LibraryItem; isStinger: boolean }) => {
       if (!now.isStinger) void this.onItem(now.item);
     });
@@ -36,6 +38,14 @@ export class Community {
   get mainUrl(): string | null {
     const m = this.getSettings().twitch.mainChannel;
     return m ? `https://twitch.tv/${m.toLowerCase()}` : null;
+  }
+
+  close(): void {
+    this.chat?.close();
+    this.chat = null;
+    if (this.poll) clearInterval(this.poll);
+    this.poll = null;
+    this.configKey = "closed";
   }
 
   /** (Re)connect when the relevant settings change. */
@@ -90,20 +100,20 @@ export class Community {
       this.main = status;
       if (status.live && wasLive === false && s.twitch.liveAlerts) {
         const msg = fill(s.messages.liveAlert, this.values());
-        log.info(`Main channel went live: ${status.title}`);
+        this.log.info(`Main channel went live: ${status.title}`);
         this.chat?.say(msg);
         void this.discord(msg);
         this.analytics.count("alerts");
       }
     } catch (err) {
-      log.warn(`Could not check the main channel: ${(err as Error).message}`);
+      this.log.warn(`Could not check the main channel: ${(err as Error).message}`);
     }
     if (s.twitch.rerunChannel && this.streamer.state === "on-air") {
       try {
         this.rerun = await this.helix.liveStatus(s.twitch.rerunChannel);
         if (this.rerun.live) this.analytics.viewers(this.rerun.viewers);
       } catch (err) {
-        log.warn(`Could not read viewer count: ${(err as Error).message}`);
+        this.log.warn(`Could not read viewer count: ${(err as Error).message}`);
       }
     }
   }
@@ -118,9 +128,9 @@ export class Community {
         body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
         signal: AbortSignal.timeout(10_000),
       });
-      if (!res.ok) log.warn(`Discord webhook answered ${res.status}`);
+      if (!res.ok) this.log.warn(`Discord webhook answered ${res.status}`);
     } catch (err) {
-      log.warn(`Discord webhook failed: ${(err as Error).message}`);
+      this.log.warn(`Discord webhook failed: ${(err as Error).message}`);
     }
   }
 
@@ -128,7 +138,7 @@ export class Community {
     const s = this.getSettings();
     if (this.helix && s.twitch.updateTitle && s.twitch.rerunChannel) {
       this.helix.setTitle(s.twitch.rerunChannel, fill(s.titleTemplate, { title: item.title, channel: s.channelName }))
-        .catch((err) => log.warn(`Could not update the stream title: ${(err as Error).message}`));
+        .catch((err) => this.log.warn(`Could not update the stream title: ${(err as Error).message}`));
     }
     this.vote = null;
     this.voters.clear();

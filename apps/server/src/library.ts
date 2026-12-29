@@ -5,7 +5,6 @@ import path from "node:path";
 import type { Env } from "./config.js";
 import { logger } from "./log.js";
 
-const log = logger("library");
 
 const VIDEO_EXT = new Set([".mp4", ".mkv", ".mov", ".flv", ".webm", ".ts", ".m4v", ".avi"]);
 
@@ -67,13 +66,16 @@ export class Library {
   jobs: ImportJob[] = [];
   private file: string;
 
-  constructor(private env: Env) {
+  private log: ReturnType<typeof logger>;
+
+  constructor(private env: Env, scope = "library") {
+    this.log = logger(scope);
     this.file = path.join(env.dataDir, "library.json");
     if (existsSync(this.file)) {
       try {
         this.items = JSON.parse(readFileSync(this.file, "utf8"));
       } catch (err) {
-        log.error(`Could not read library: ${(err as Error).message}`);
+        this.log.error(`Could not read library: ${(err as Error).message}`);
       }
     }
   }
@@ -143,7 +145,7 @@ export class Library {
         });
         added++;
       } catch (err) {
-        log.warn(`Skipping ${rel}: ${(err as Error).message}`);
+        this.log.warn(`Skipping ${rel}: ${(err as Error).message}`);
       }
     }
     let missing = 0;
@@ -158,7 +160,7 @@ export class Library {
       }
     }
     this.save();
-    if (added || missing) log.info(`Scan: ${added} added, ${missing} missing`);
+    if (added || missing) this.log.info(`Scan: ${added} added, ${missing} missing`);
     return { added, missing };
   }
 
@@ -226,10 +228,10 @@ export class Library {
         const { added } = await this.scan();
         job.status = "done";
         job.message = added ? "Imported and added to the library" : "Downloaded (already in the library)";
-        log.info(`Imported ${url}`);
+        this.log.info(`Imported ${url}`);
       } else {
         job.status = "failed";
-        log.warn(`Import failed for ${url}: ${job.message}`);
+        this.log.warn(`Import failed for ${url}: ${job.message}`);
       }
     });
     return job;

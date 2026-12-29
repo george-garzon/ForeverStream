@@ -228,7 +228,12 @@ export default function Home() {
               the numbers that tell you the channel is working.
             </p>
           </div>
-          <div className="grid-3" style={{ marginTop: 48 }}>
+          <div className="grid-2" style={{ marginTop: 48 }}>
+            <div className="card">
+              <div className="card-kicker">Channels</div>
+              <h3>Several channels on one server.</h3>
+              <p>Run your gameplay archive and a music channel side by side, each with its own videos, destinations, chat bot and numbers.</p>
+            </div>
             <div className="card">
               <div className="card-kicker">Sign in</div>
               <h3>Email codes, not passwords.</h3>
@@ -243,6 +248,48 @@ export default function Home() {
               <div className="card-kicker">Team</div>
               <h3>Several accounts, three roles.</h3>
               <p>Owners manage the team, editors run the library and the stream, and viewers can look without changing anything.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------- Auto clips (coming soon) ---------- */}
+      <section className="section" id="clips">
+        <div className="container split">
+          <div className="section-head">
+            <span className="chip"><span className="chip-icon"><IconSpark {...small} /></span>Auto clips · Coming soon</span>
+            <h2 className="h-section">Your best moments, <em>clipped for you.</em></h2>
+            <p className="lede">
+              Auto clips will watch your streams for the moments worth sharing and turn them into{" "}
+              <span className="hl">vertical clips ready for social feeds</span>. It isn&apos;t available yet.
+            </p>
+            <ul className="feature-list" style={{ gridTemplateColumns: "1fr 1fr" }}>
+              {[
+                { icon: <IconChat />, title: "Finds the moments.", body: "Spikes in chat, sudden volume and other stream signals mark what's worth clipping." },
+                { icon: <IconGauge />, title: "Preset sensitivity.", body: "Pick a preset, or tune how big a spike must be and how long each clip runs." },
+                { icon: <IconFilm />, title: "Laid out for phones.", body: "Your webcam and the game view are placed in a vertical layout made for short video." },
+                { icon: <IconBroadcast />, title: "Posted to your feeds.", body: "Send clips to the social channels you connect, or keep them for review first." },
+              ].map((f) => (
+                <li key={f.title}>
+                  <span className="f-icon">{f.icon}</span>
+                  <div>
+                    <h3>{f.title}</h3>
+                    <p>{f.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="clip-stage" aria-hidden="true">
+            <div className="clip-phone">
+              <span className="clip-soon">Coming soon</span>
+              <div className="clip-cam" />
+              <div className="clip-game" />
+              <div className="clip-caption">That clutch at 2:14</div>
+            </div>
+            <div className="clip-meter">
+              <small>Chat activity</small>
+              <div className="clip-bars">{[3, 4, 3, 5, 4, 6, 5, 14, 18, 16, 7, 5, 4].map((h, i) => <i key={i} style={{ height: `${h * 5}%` }} className={h > 10 ? "hot" : ""} />)}</div>
             </div>
           </div>
         </div>
@@ -363,7 +410,7 @@ export default function Home() {
               <p>The full server, dashboard, chat bot and extension.</p>
               <a className="btn btn-primary" href="/self-host">Install guide</a>
               <ul className="checks">
-                {["Unlimited library", "Twitch, YouTube, Kick and custom RTMP", "Go-live alerts and chat bot", "Chat voting and stingers", "Chrome extension"].map((c) => (
+                {["Several channels per server", "Unlimited library", "Twitch, YouTube, Kick and custom RTMP", "Go-live alerts and chat bot", "Chat voting and stingers", "Chrome extension"].map((c) => (
                   <li key={c}><IconCheck width={18} height={18} />{c}</li>
                 ))}
               </ul>
