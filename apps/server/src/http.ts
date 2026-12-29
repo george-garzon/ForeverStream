@@ -588,7 +588,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
     }
   }
   const thumbMatch = /^\/api\/library\/([a-f0-9]{12})\/thumb$/.exec(p);
-  if (thumbMatch && method === "GET" && library.allowFolders) {
+  if (thumbMatch && method === "GET") {
     const file = await library.thumb(thumbMatch[1]);
     if (!file) throw new HttpError(404, "Not found");
     res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" });

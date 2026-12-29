@@ -1,14 +1,18 @@
-// The desktop app's layout: a channel rail, a sidebar and an on-air dock around the same dashboard.
-// Does nothing in a browser. Preview it without the app at /?demo&desktop.
+// The dashboard's layout: a channel rail, a sidebar and an on-air dock. The desktop app and browsers share it.
+// Preview the app's version without the app at /?demo&desktop.
+import { setPicture } from "./thumbs.js";
+
 const native = window.foreverstreamDesktop;
-if (native || new URLSearchParams(location.search).has("desktop")) start();
+/** The desktop app, or a preview of it. Everything else is a browser, which also has accounts and phone screens. */
+const inApp = !!native || new URLSearchParams(location.search).has("desktop");
+start();
 
 function start() {
   const $ = (sel, root = document) => root.querySelector(sel);
   const make = (tag, className, props = {}) => Object.assign(document.createElement(tag), { className, ...props });
   const mac = native ? native.platform === "darwin" : /Mac/.test(navigator.platform);
-  document.documentElement.classList.add("desktop", mac ? "mac" : "win");
-  document.title = "ForeverStream";
+  document.documentElement.classList.add("desktop", inApp ? (mac ? "mac" : "win") : "browser");
+  if (inApp) document.title = "ForeverStream";
   if (native) document.documentElement.classList.add("native");
 
   const PATHS = {
@@ -28,6 +32,7 @@ function start() {
     play: '<path d="M8 5.5v13l10.5-6.5Z" fill="currentColor"/>',
     stop: '<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>',
     skip: '<path d="M6 6v12l9-6Z" fill="currentColor"/><path d="M18 6v12"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
     check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
   };
   const icon = (name) => {
@@ -53,13 +58,13 @@ function start() {
 
   /* ---------- Library: recordings first, where they come from folded away ---------- */
   const libraryActions = make("div", "bar-actions", { hidden: true });
-  libraryActions.append($("#scan-state"), $("#scan"), $("#add-folder"));
+  libraryActions.append($("#scan-state"), $("#scan"), ...(inApp ? [$("#add-folder")] : [])); // folders are picked in the app
   bar.append(libraryActions);
   const sources = make("details", "card sources");
   const addForm = $("#add-form");
   $("#jobs").before(sources);
   sources.before($("#folder-error"));
-  sources.append(make("summary", "", { textContent: "Folders and links" }), $("#library-help"), $("#folders"), addForm.nextElementSibling);
+  sources.append(make("summary", "", { textContent: inApp ? "Folders and links" : "Add videos" }), $("#library-help"), $("#folders"), addForm.nextElementSibling);
   $("#folders").after(addForm);
   let sourcesSet = false;
 
@@ -127,6 +132,42 @@ function start() {
   oldTop.classList.add("sr-only"); // keeps the channel select and sign-out that app.js uses
   oldTop.inert = true;
   app.prepend(rail, sidebar, sheet);
+  if (!inApp) {
+    const who = make("div", "who");
+    who.append($("#whoami"), $("#logout"));
+    sidebar.append(who);
+    phoneMenu();
+  }
+
+  /** On a phone the channels and pages slide in from a menu button, and the dock stays at the bottom. */
+  function phoneMenu() {
+    const phone = matchMedia("(max-width: 760px)");
+    const button = make("button", "menu-btn", { type: "button", title: "Menu" });
+    button.setAttribute("aria-label", "Menu");
+    button.append(icon("menu"));
+    bar.prepend(button);
+    const shade = make("div", "shade", { onclick: () => show(false) });
+    app.append(shade);
+    function show(open, { focus = true } = {}) {
+      const closed = phone.matches && !open;
+      app.classList.toggle("menu-open", phone.matches && open);
+      button.setAttribute("aria-expanded", String(phone.matches && open));
+      rail.inert = sidebar.inert = closed;
+      sheet.inert = phone.matches && open;
+      if (focus && phone.matches) (open ? $('[aria-selected="true"]', nav) : button)?.focus();
+    }
+    function fit() {
+      if (phone.matches) sheet.append(dock);
+      else $(".who", sidebar).before(dock);
+      show(false, { focus: false });
+    }
+    button.addEventListener("click", () => show(true));
+    nav.addEventListener("click", (e) => e.target.closest("button") && show(false));
+    rail.addEventListener("click", (e) => e.target.closest("button") && show(false));
+    addEventListener("keydown", (e) => e.key === "Escape" && app.classList.contains("menu-open") && show(false));
+    phone.addEventListener("change", fit);
+    fit();
+  }
 
   /* ---------- Now playing stage ---------- */
   const now = $(".now");
@@ -153,7 +194,9 @@ function start() {
     steps.append(row);
     return row;
   };
-  const addVideos = step("Add your recordings", "Choose the folder OBS saves to. Nothing is copied or uploaded.", "Add a folder", () => { open("library"); $("#add-folder").click(); });
+  const addVideos = inApp
+    ? step("Add your recordings", "Choose the folder OBS saves to. Nothing is copied or uploaded.", "Add a folder", () => { open("library"); $("#add-folder").click(); })
+    : step("Add your recordings", "Copy videos into this channel's media folder and scan it, or paste a link.", "Open the library", () => open("library"));
   const addPlace = step("Choose where to stream", "Add your rerun channel on Twitch, YouTube or Kick and its stream key.", "Add a destination", () => open("destinations"));
   $('[data-panel="overview"]').prepend(steps);
   const ready = { videos: null, place: null };
@@ -165,7 +208,7 @@ function start() {
 
   /* ---------- OBS on Mac: coming soon ---------- */
   // The Mac app's ffmpeg has no SRT, which OBS uses to send a stream here. Show that instead of settings that can't work.
-  if (mac) {
+  if (inApp && mac) {
     const soon = () => make("span", "soon", { textContent: "Coming soon" });
     const live = $("#onair-form").elements;
     const obs = $('option[value="obs"]', live["live.source"]);
@@ -183,19 +226,34 @@ function start() {
   }
 
   /* ---------- Appearance ---------- */
-  // The app itself switches theme, so the window frame, menus and dialogs change with the page.
-  if (native?.theme) {
+  // The app itself switches theme, so the window frame, menus and dialogs change with the page. A browser remembers its own.
+  const THEME_KEY = "foreverstream.theme";
+  const browserTheme = async (next) => {
+    const root = document.documentElement.classList;
+    if (next) {
+      root.remove("theme-light", "theme-dark");
+      if (next === "system") localStorage.removeItem(THEME_KEY);
+      else {
+        root.add(`theme-${next}`);
+        localStorage.setItem(THEME_KEY, next);
+      }
+    }
+    return root.contains("theme-light") ? "light" : root.contains("theme-dark") ? "dark" : "system";
+  };
+  const theme = native?.theme ?? (inApp ? null : browserTheme);
+  if (theme) {
     const card = make("div", "card appearance");
     const choices = make("div", "segmented");
     choices.setAttribute("role", "group");
     choices.setAttribute("aria-label", "Appearance");
     const mark = (now) => choices.childNodes.forEach((b) => b.setAttribute("aria-pressed", String(b.value === now)));
     for (const [value, label] of [["system", "System"], ["light", "Light"], ["dark", "Dark"]]) {
-      choices.append(make("button", "", { type: "button", value, textContent: label, onclick: async () => mark(await native.theme(value)) }));
+      choices.append(make("button", "", { type: "button", value, textContent: label, onclick: async () => mark(await theme(value)) }));
     }
     card.append(make("h2", "", { textContent: "Appearance" }), choices);
-    $('[data-panel="settings"]').prepend(card);
-    native.theme().then(mark);
+    // Viewers can't open Settings, so in a browser it's with the other personal settings.
+    $(`[data-panel="${inApp ? "settings" : "account"}"]`).prepend(card);
+    theme().then(mark);
   }
 
   /* ---------- Channel rail ---------- */
@@ -210,7 +268,8 @@ function start() {
   const viewersOf = (c) => (stateOf(c) === "on-air" && typeof c.viewers === "number" ? c.viewers : null);
   let railKey = "";
   function renderRail() {
-    const key = JSON.stringify([current, channels.map((c) => [c.id, c.name, stateOf(c), viewersOf(c)])]);
+    const canAdd = !tabs.get("channels").hidden;
+    const key = JSON.stringify([canAdd, current, channels.map((c) => [c.id, c.name, stateOf(c), viewersOf(c)])]);
     if (key === railKey) return; // rebuilding on every tick would drop keyboard focus
     railKey = key;
     const here = channels.find((c) => c.id === current);
@@ -238,7 +297,7 @@ function start() {
     const add = make("button", "avatar add", { type: "button", title: "Add a channel", onclick: () => { open("channels"); $("#channel-name").focus(); } });
     add.setAttribute("aria-label", "Add a channel");
     add.append(icon("plus"));
-    rail.append(add);
+    if (canAdd) rail.append(add);
     if (hadFocus) $("[aria-current]", rail)?.focus();
   }
 
@@ -268,6 +327,7 @@ function start() {
     dockTitle.textContent = status.nowPlaying?.title ?? (on ? "Starting" : "Not streaming");
     dockFill.style.width = $("#now-progress").style.width;
     skip.disabled = !on;
+    skip.hidden = toggle.hidden = control("start").hidden; // viewers can only look
     if (lastToggle !== String(on)) {
       lastToggle = String(on);
       toggle.replaceChildren(icon(on ? "stop" : "play"));
@@ -280,14 +340,18 @@ function start() {
     if (src !== shown) {
       shown = src;
       picture.hidden = true;
-      if (src) picture.src = src;
-      else picture.removeAttribute("src");
+      if (src) setPicture(picture, src);
+      else {
+        picture.removeAttribute("src");
+        delete picture.dataset.path;
+      }
     }
   });
 
   /* ---------- Shortcuts ---------- */
   const visible = () => [...nav.querySelectorAll("button")].filter((b) => !b.hidden);
-  addEventListener("keydown", (e) => {
+  // In a browser these keys switch the browser's own tabs.
+  if (inApp) addEventListener("keydown", (e) => {
     if (!(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey || $("dialog[open]")) return;
     const target = e.key === "," ? tabs.get("settings") : /^[1-9]$/.test(e.key) ? visible()[Number(e.key) - 1] : null;
     if (!target) return;

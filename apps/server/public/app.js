@@ -1,5 +1,6 @@
 // ForeverStream dashboard. Plain JS, no build step.
 import { HELP } from "./help.js";
+import { setPicture } from "./thumbs.js";
 // Open /?demo to preview the dashboard with sample data and no server calls.
 if (new URLSearchParams(location.search).has("demo")) await import("./demo.js");
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -13,7 +14,7 @@ let channelId = localStorage.getItem(CHANNEL_KEY) || "";
 let channels = [];
 /** Turn /api/x into /api/channels/<current channel>/x. */
 const ch = (p) => `/api/channels/${encodeURIComponent(channelId)}${p.slice(4)}`;
-/** Tell the desktop layout (desktop.js) what changed. Nothing listens in a browser. */
+/** Tell the layout (desktop.js) what changed. */
 const emit = (name, detail) => dispatchEvent(new CustomEvent(`fs:${name}`, { detail }));
 const device = /Mac/.test(navigator.platform) ? "Mac" : "PC";
 let settings = null;
@@ -399,6 +400,11 @@ $("#add-folder").addEventListener("click", async () => {
   }
 });
 
+function thumb(item) {
+  const img = el("img", { alt: "", onerror: (e) => e.target.remove() });
+  setPicture(img, ch(`/api/library/${item.id}/thumb?v=${item.sizeBytes ?? 0}`), { lazy: true });
+  return img;
+}
 function renderLibrary() {
   if (me?.desktop) renderFolders();
   renderOriginOptions();
@@ -417,7 +423,7 @@ function renderLibrary() {
       toggle.addEventListener("change", () => api(ch(`/api/library/${item.id}`), { method: "PATCH", body: { enabled: toggle.checked } }).then(loadLibrary));
       const title = el("td", {}, item.title, item.error ? el("span", { class: "err" }, item.error) : "");
       return el("tr", {},
-        me?.desktop ? el("td", { class: "thumb" }, el("img", { src: ch(`/api/library/${item.id}/thumb?v=${item.sizeBytes ?? 0}`), alt: "", loading: "lazy", onerror: (e) => e.target.remove() })) : "",
+        el("td", { class: "thumb" }, thumb(item)),
         el("td", {}, toggle),
         title,
         el("td", {}, fmt(item.durationSec)),
@@ -1549,7 +1555,7 @@ async function boot() {
 }
 
 setInterval(() => { if (!$("#app").hidden && channelId) loadStatus(); }, 5000);
-setInterval(() => { if (!$("#app").hidden && (channels.length > 1 || me?.desktop)) loadChannels().catch(() => {}); }, 15000);
+setInterval(() => { if (!$("#app").hidden) loadChannels().catch(() => {}); }, 15000);
 setInterval(() => { if (!$("#app").hidden) renderStatus(); }, 1000);
 setInterval(() => { if (!$("#app").hidden && library.scanning) refreshLibrary().catch(() => {}); }, 4000);
 // The desktop app adds new recordings by itself. Keep the open list current.

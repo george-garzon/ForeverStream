@@ -50,7 +50,7 @@ Pull requests that change the app or server also build both installers, and keep
 
 - `src/main.mjs` owns the window, tray and sleep blocker. `src/server.mjs` runs `apps/server` in a background process that only accepts connections from this PC.
 - The window signs in with a token made fresh at every start. The page never sees it.
-- `apps/server/public/desktop.js` and `desktop.css` give the dashboard its desktop layout. Preview it in a browser at `/?demo&desktop`.
+- `apps/server/public/desktop.js` and `desktop.css` give the dashboard its layout, in the app and in browsers. Preview the app's version in a browser at `/?demo&desktop`.
 - `src/ytdlp.mjs` downloads yt-dlp from its GitHub releases, checks the hash, and looks for updates daily.
 
 ## Not done yet
