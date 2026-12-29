@@ -568,11 +568,138 @@ async function loadAnalytics() {
     tile("Videos played", String(t.plays), `${t.restarts} restarts · ${t.errors} reconnects · ${t.alerts} live alerts`),
   );
   $("#viewer-note").hidden = a.hasViewerData;
+  loadMonetization();
   $$("[data-chart]").forEach((card) => barChart(card, a.points, card.dataset.chart, a.step));
   $("#top-items").replaceChildren(...(a.topItems.length
     ? a.topItems.map((i) => el("tr", {}, el("td", {}, i.title), el("td", {}, String(i.airHours))))
     : [el("tr", {}, el("td", { colspan: "2", class: "muted" }, "Nothing aired in this period yet."))]));
 }
+
+/* ---------- Monetization ---------- */
+const PLATFORM_NAMES = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
+const SOURCE_TEXT = { measured: "Measured by ForeverStream", twitch: "From Twitch", youtube: "From YouTube", manual: "Typed in below" };
+const SEVERITY_TEXT = { risk: "Blocks earning", warn: "Worth fixing", check: "Check yourself" };
+const LINE_STATUS = { "not-connected": "Not connected", "needs-permission": "Needs permission", "not-offered": "Not in the API", error: "Couldn't read" };
+
+const num = (n) => Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+const longDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+const sourceLinks = (sources) => el("div", { class: "sources" }, ...sources.map((src) => el("a", { href: src.url, target: "_blank", rel: "noopener noreferrer" }, src.label)));
+
+async function loadMonetization(refresh = false) {
+  let m;
+  try {
+    m = await api(ch(`/api/monetization${refresh ? "?refresh=1" : ""}`));
+  } catch (err) {
+    $("#money-sub").textContent = `Couldn't load monetization: ${err.message}`;
+    return;
+  }
+  const none = m.platforms.length === 0;
+  $("#money-sub").textContent = `Rules checked on ${longDate(m.checkedAt)} from each platform's own pages. They change often, so confirm on the platform before you rely on a number.`;
+  $("#money-empty").hidden = !none;
+  $("#money-refresh").hidden = none || !can("editor");
+  for (const id of ["#money-policy-card", "#money-progress-card", "#money-inputs-card"]) $(id).hidden = none;
+  $("#money-earnings-card").hidden = none || !m.earnings;
+  if (none) return;
+  renderPolicy(m.policy);
+  renderProgress(m);
+  if (m.earnings) renderEarnings(m);
+  renderMoneyInputs(m);
+}
+$("#money-refresh").addEventListener("click", () => loadMonetization(true));
+
+function renderPolicy(findings) {
+  $("#money-policy").replaceChildren(...(findings.length ? findings.map((f) => {
+    const fix = f.fix && can("editor")
+      ? el("button", { class: "btn btn-sm", type: "button", onclick: async (e) => {
+          e.target.disabled = true;
+          try {
+            settings = await api(ch("/api/settings"), { method: "PUT", body: f.fix.patch });
+            fillSettings();
+            loadMonetization();
+          } catch (err) {
+            e.target.disabled = false;
+            alert(err.message);
+          }
+        } }, f.fix.label)
+      : "";
+    return el("li", { class: "finding" },
+      el("div", { class: "head" }, el("span", { class: `pill ${f.severity}` }, SEVERITY_TEXT[f.severity]), `${PLATFORM_NAMES[f.platform]}: ${f.title}`),
+      el("p", {}, f.detail),
+      el("div", { class: "foot" }, fix, el("a", { href: f.source.url, target: "_blank", rel: "noopener noreferrer" }, f.source.label)));
+  }) : [el("li", { class: "muted" }, "Nothing in this channel's setup goes against the rules checked here.")]));
+}
+
+function reqRow(r) {
+  const known = r.value !== null;
+  const value = r.metric === "verified" ? (known ? (r.value ? "Yes" : "No") : "Not known") : known ? `${num(r.value)} of ${num(r.target)}` : `Not known · needs ${num(r.target)}`;
+  return el("div", { class: "req" },
+    el("div", { class: "meta" }, el("span", {}, r.label + (r.window ? ` ${r.window}` : "")), el("span", {}, value)),
+    el("div", { class: `meter${r.met ? " met" : ""}`, role: "progressbar", "aria-label": r.label, "aria-valuemin": "0", "aria-valuemax": String(r.target), "aria-valuenow": known ? String(Math.min(r.value, r.target)) : undefined },
+      el("i", { style: `width:${Math.round((r.share ?? 0) * 100)}%` })),
+    known ? el("div", { class: "from" }, SOURCE_TEXT[r.source]) : "");
+}
+
+function renderProgress(m) {
+  $("#money-progress-note").textContent = `Hours and days are what this server sent, from the last ${m.historyDays} days of analytics. Viewer numbers come from the Twitch rerun channel only, so they're used for Twitch alone. Each platform counts its own numbers, so treat these as a guide.`;
+  $("#money-progress").replaceChildren(...m.platforms.map((p) => el("div", { class: "money-platform" },
+    el("h3", {}, PLATFORM_NAMES[p]),
+    el("div", { class: "money-grid" }, ...(m.progress[p] ?? []).map((prog) => {
+      const state = prog.eligible === true ? ["met", "Reached"] : prog.eligible === false ? ["short", "Not yet"] : ["", "Needs numbers"];
+      const when = prog.upcoming ? `Starts ${longDate(prog.effectiveFrom)}.` : prog.effectiveUntil ? `Until ${longDate(prog.effectiveUntil)}.` : "";
+      return el("div", { class: "program" },
+        el("div", { class: "head" }, el("div", {}, el("h4", {}, prog.name), el("div", { class: "muted small" }, prog.unlocks)),
+          el("span", { class: `pill ${prog.upcoming ? "upcoming" : state[0]}` }, prog.upcoming ? "Coming" : state[1])),
+        when || prog.appliesTo ? el("div", { class: "muted small" }, [when, prog.appliesTo].filter(Boolean).join(" ")) : "",
+        ...prog.requirements.map((r) => (r.anyOf
+          ? el("div", { class: "either" }, el("div", { class: "from" }, "Either of these"), ...r.anyOf.map(reqRow))
+          : reqRow(r))),
+        prog.alsoNeeded.length ? el("ul", {}, ...prog.alsoNeeded.map((a) => el("li", {}, a))) : "",
+        sourceLinks(prog.sources));
+    })))));
+}
+
+function renderEarnings(m) {
+  const read = m.earningsReadAt ? ` Read ${new Date(m.earningsReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";
+  $("#money-earnings").replaceChildren(...m.earnings.map((e) => el("div", { class: "program" },
+    el("div", { class: "head" }, el("div", {}, el("h4", {}, PLATFORM_NAMES[e.platform]), el("div", { class: "muted small" }, (e.account ? `Account: ${e.account}.` : "") + read))),
+    el("div", {}, ...e.lines.map((l) => el("div", { class: "earn-row" },
+      el("div", { class: "meta" }, el("span", {}, l.label), l.status === "ok" ? el("strong", {}, l.value) : el("span", { class: "pill" }, LINE_STATUS[l.status])),
+      el("p", {}, l.note)))))));
+}
+
+function renderMoneyInputs(m) {
+  const editable = can("editor");
+  const form = $("#money-inputs");
+  form.replaceChildren(...m.platforms.map((p) => el("fieldset", {},
+    el("legend", {}, PLATFORM_NAMES[p]),
+    el("div", { class: "money-fields" }, ...m.manualFields[p].map((f) => {
+      const v = m.inputs[p]?.[f.metric];
+      const name = `${p}.${f.metric}`;
+      if (f.boolean) {
+        return el("label", { class: "check" }, el("input", { type: "checkbox", name, checked: v === 1, disabled: !editable }), f.label);
+      }
+      return el("label", {}, f.label,
+        el("input", { type: "number", min: "0", step: "any", inputmode: "decimal", name, value: v ?? "", disabled: !editable }),
+        f.hint ? el("span", { class: "hint" }, f.hint) : "");
+    })))),
+    editable ? el("div", { class: "row wrap-row" }, el("button", { class: "btn btn-primary btn-sm", type: "submit" }, "Save numbers"), el("span", { class: "muted small", id: "money-saved" }, "")) : "");
+}
+$("#money-inputs").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {};
+  for (const input of $$("input", e.target)) {
+    const [p, metric] = input.name.split(".");
+    body[p] ??= {};
+    body[p][metric] = input.type === "checkbox" ? input.checked : input.value === "" ? null : Number(input.value);
+  }
+  try {
+    await api(ch("/api/monetization/inputs"), { method: "PUT", body });
+    await loadMonetization();
+    $("#money-saved").textContent = "Saved.";
+  } catch (err) {
+    $("#money-saved").textContent = err.message;
+  }
+});
 
 /* ---------- Team ---------- */
 async function loadTeam() {

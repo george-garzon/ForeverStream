@@ -7,6 +7,7 @@ import type { Channel, ChannelManager } from "./channels.js";
 import { clipper } from "./clipper.js";
 import type { Env } from "./config.js";
 import { logger, recentLogs } from "./log.js";
+import { monetizationFor, monetizationReport } from "./monetization/index.js";
 import type { Mailer } from "./mailer.js";
 import { atLeast, normalizeEmail, type Role, type User, type UserStore } from "./users.js";
 
@@ -403,6 +404,19 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     if (!["24h", "7d", "30d", "90d"].includes(range)) throw new HttpError(400, "range must be 24h, 7d, 30d or 90d");
     analytics.flush();
     return send(res, 200, analytics.report(range as "24h", (id) => library.get(id)?.title ?? null));
+  }
+
+  // ---------- Monetization ----------
+  if (p === "/api/monetization" && method === "GET") {
+    // Earnings are money, so only owners see them. Progress and the policy check are for everyone.
+    const owner = (() => { try { need("owner"); return true; } catch { return false; } })();
+    const refresh = url.searchParams.get("refresh") === "1";
+    if (refresh) need("editor");
+    return send(res, 200, await monetizationReport(ch, { refresh, showEarnings: owner }));
+  }
+  if (p === "/api/monetization/inputs" && method === "PUT") {
+    need("editor");
+    return send(res, 200, { inputs: monetizationFor(ch).update(await readJson(req)) });
   }
 
   // Everything below changes playback or reads private settings.
