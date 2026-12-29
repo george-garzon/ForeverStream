@@ -1,0 +1,11 @@
+{
+  "name": "@foreverstream/extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ForeverStream guide for Chrome: what's playing on your 24/7 channel, what's next and go-live notifications.",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "node --check src/background.js && node --check src/popup.js && node --check src/options.js && node --check src/shared.js"
+  }
+}

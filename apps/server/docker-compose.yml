@@ -1,0 +1,19 @@
+services:
+  foreverstream:
+    build: .
+    container_name: foreverstream
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Set your own long random token. If empty, one is generated and saved to ./data/admin-token
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      TZ: ${TZ:-UTC}
+      # Dashboard sign-in by emailed code
+      OWNER_EMAIL: ${OWNER_EMAIL:-}
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    volumes:
+      - ./data:/data
+      - ./media:/media

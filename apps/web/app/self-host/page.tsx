@@ -1,0 +1,164 @@
+import type { Metadata } from "next";
+import { IconServer } from "../components/Icons";
+import { REPO_URL } from "../site";
+
+export const metadata: Metadata = {
+  title: "Self-host",
+  description: "Install ForeverStream with Docker or Node and run your own 24/7 rerun channel.",
+};
+
+function Code({ children }: { children: string }) {
+  return <pre className="code">{children}</pre>;
+}
+
+export default function SelfHost() {
+  return (
+    <article className="doc">
+      <span className="chip"><span className="chip-icon"><IconServer width={12} height={12} /></span>Self-host guide</span>
+      <h1>Run ForeverStream on your own machine.</h1>
+      <p className="lede" style={{ marginLeft: 0 }}>
+        One container plays your library around the clock, sends it to every platform you add, and serves the dashboard and the status feed the
+        extension reads.
+      </p>
+
+      <h2>1. Install</h2>
+      <h3>With Docker (recommended)</h3>
+      <p>The image includes ffmpeg and yt-dlp. Your settings live in <code className="inline">./data</code> and your videos in <code className="inline">./media</code>.</p>
+      <Code>{`git clone ${REPO_URL}.git
+cd ForeverStream/apps/server
+cp .env.example .env        # then set ADMIN_TOKEN to a long random string
+docker compose up -d --build`}</Code>
+      <h3>Without Docker</h3>
+      <p>You need Node 20 or newer and ffmpeg. Install yt-dlp too if you want to import past broadcasts from links.</p>
+      <Code>{`cd ForeverStream
+npm install
+npm run build -w @foreverstream/server
+ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstream/server`}</Code>
+
+      <h2>2. Sign in</h2>
+      <p>
+        Set <code className="inline">OWNER_EMAIL</code> to your email and <code className="inline">SMTP_URL</code> to your mail server, then open{" "}
+        <code className="inline">http://your-server:8080</code>, enter your email and type the six-digit code you receive. Codes work once, expire in ten
+        minutes and are rate limited.
+      </p>
+      <p>
+        Without <code className="inline">SMTP_URL</code>, codes are printed in the server&apos;s console output (<code className="inline">docker compose logs</code>),
+        which is fine when you are the only person. The admin token still works as a way in and for scripts. If you left{" "}
+        <code className="inline">ADMIN_TOKEN</code> empty, the server makes one on first start and saves it to <code className="inline">data/admin-token</code>.
+      </p>
+      <h3>Team accounts</h3>
+      <p>Owners add people on the Team tab. Each person signs in with their own email.</p>
+      <table>
+        <thead><tr><th>Role</th><th>Can do</th></tr></thead>
+        <tbody>
+          <tr><td>Owner</td><td>Everything, plus managing the team and reading the server log.</td></tr>
+          <tr><td>Editor</td><td>Start, stop and skip, manage the library, destinations and settings.</td></tr>
+          <tr><td>Viewer</td><td>See what is playing, the library and analytics. Changes nothing.</td></tr>
+        </tbody>
+      </table>
+      <p>The Account tab lists the devices you are signed in on, and lets you sign any of them out.</p>
+      <h3>Analytics</h3>
+      <p>
+        The Analytics tab shows uptime, hours on air, average and peak viewers, chat messages, commands, votes and the most aired videos for the last
+        24 hours, 7, 30 or 90 days. Viewer counts come from the rerun channel on Twitch once a minute, so they need Twitch connected. Numbers are kept
+        on your server for 90 days and never name individual viewers.
+      </p>
+
+      <h2>3. Add your videos</h2>
+      <ul>
+        <li><strong>Files:</strong> copy videos into the media folder (subfolders are fine) and press <em>Scan media folder</em>.</li>
+        <li><strong>Past broadcasts:</strong> paste a YouTube or Twitch video link and choose <em>Download</em>. It lands in <code className="inline">media/imports</code>.</li>
+        <li><strong>Direct links:</strong> choose <em>Stream from the link</em> for a video file or HLS address that ffmpeg can read.</li>
+      </ul>
+      <p>Only add videos you own or have permission to rebroadcast. Removing an item from the library never deletes the file.</p>
+
+      <h2>4. Add a destination</h2>
+      <p>Use a separate channel for reruns, so your main channel stays yours.</p>
+      <table>
+        <thead><tr><th>Platform</th><th>Server address</th><th>Stream key</th></tr></thead>
+        <tbody>
+          <tr><td>Twitch</td><td><code className="inline">rtmp://live.twitch.tv/app</code></td><td>Creator dashboard, Settings, Stream</td></tr>
+          <tr><td>YouTube</td><td><code className="inline">rtmp://a.rtmp.youtube.com/live2</code></td><td>YouTube Studio, Go live, Stream</td></tr>
+          <tr><td>Kick</td><td>The RTMPS address shown in your Kick dashboard</td><td>Kick dashboard, Settings, Stream key</td></tr>
+          <tr><td>Custom</td><td>Any RTMP or RTMPS address</td><td>Whatever that server expects, or leave it empty</td></tr>
+        </tbody>
+      </table>
+      <p>Then press <em>Start</em> on the Overview tab.</p>
+
+      <h2 id="config">5. Chat bot and go-live alerts (optional)</h2>
+      <ol>
+        <li>Register an application in the Twitch developer console and copy its <strong>Client ID</strong>.</li>
+        <li>Get a user access token for the <strong>rerun</strong> account with the scopes <code className="inline">chat:read chat:edit channel:manage:broadcast</code>.</li>
+        <li>In Settings, turn on <em>Connect to Twitch</em>, then fill in the rerun channel login, the token, the Client ID and your main channel login.</li>
+        <li>Optional: paste a Discord webhook link to post go-live alerts in your server too.</li>
+      </ol>
+      <p>Chat commands: <code className="inline">!now</code>, <code className="inline">!next</code>, <code className="inline">!live</code>, <code className="inline">!vote</code> and, for moderators, <code className="inline">!skip</code>. Every reply is a template you can rewrite.</p>
+
+      <h2>Settings reference</h2>
+      <table>
+        <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td>Play order</td><td>Oldest to newest, newest first, shuffle, or smart shuffle, which plays the least recently aired videos first.</td></tr>
+          <tr><td>Stinger</td><td>A library clip that plays between videos.</td></tr>
+          <tr><td>Quality</td><td>Send files as they are (they must be H.264 and AAC with matching sizes), or re-encode to 720p30, 1080p30 or 1080p60.</td></tr>
+          <tr><td>New broadcast every</td><td>Hours before the server ends the broadcast and starts a fresh one, resuming the same video. Twitch ends broadcasts at 48 hours, so the default is 47.5.</td></tr>
+          <tr><td>Off-air gap</td><td>Seconds to stay off air during that restart so the platform starts a new broadcast. Default 45.</td></tr>
+          <tr><td>Stream title</td><td>Template for the rerun channel title. <code className="inline">{"{title}"}</code> is the video title. Keep a rerun label in it.</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Environment variables</h2>
+      <table>
+        <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td><code className="inline">ADMIN_TOKEN</code></td><td>generated</td><td>Token for the dashboard and every control API call.</td></tr>
+          <tr><td><code className="inline">OWNER_EMAIL</code></td><td>none</td><td>Becomes an owner account on start.</td></tr>
+          <tr><td><code className="inline">SMTP_URL</code></td><td>none</td><td>Mail server for sign-in codes, for example <code className="inline">smtps://user:pass@smtp.example.com:465</code>.</td></tr>
+          <tr><td><code className="inline">MAIL_FROM</code></td><td>ForeverStream</td><td>Sender of sign-in emails.</td></tr>
+          <tr><td><code className="inline">COOKIE_SECURE</code></td><td>false</td><td>Set to true when the dashboard is on HTTPS.</td></tr>
+          <tr><td><code className="inline">PORT</code></td><td>8080</td><td>Port for the dashboard and API.</td></tr>
+          <tr><td><code className="inline">DATA_DIR</code></td><td>./data</td><td>Settings, library and playback position.</td></tr>
+          <tr><td><code className="inline">MEDIA_DIR</code></td><td>./media</td><td>Folder scanned for videos.</td></tr>
+          <tr><td><code className="inline">FFMPEG_PATH</code>, <code className="inline">FFPROBE_PATH</code>, <code className="inline">YTDLP_PATH</code></td><td>on PATH</td><td>Where to find the tools.</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="api">API</h2>
+      <p>
+        Everything except the status feed and sign-in needs either the header <code className="inline">Authorization: Bearer ADMIN_TOKEN</code> or a
+        signed-in dashboard session. Requests from a session that change something must also send <code className="inline">X-ForeverStream: 1</code>.
+      </p>
+      <table>
+        <thead><tr><th>Request</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code className="inline">GET /api/status</code></td><td>Public. Now playing, up next, vote, main channel status. Used by the extension and overlays.</td></tr>
+          <tr><td><code className="inline">GET /api/settings</code>, <code className="inline">PUT /api/settings</code></td><td>Read settings (secrets masked) or change them.</td></tr>
+          <tr><td><code className="inline">GET /api/library</code></td><td>Library items, queue and import jobs.</td></tr>
+          <tr><td><code className="inline">POST /api/library/scan</code></td><td>Scan the media folder.</td></tr>
+          <tr><td><code className="inline">POST /api/library/import</code></td><td>Download a past broadcast with yt-dlp. Body: <code className="inline">{"{ url }"}</code></td></tr>
+          <tr><td><code className="inline">POST /api/library/url</code></td><td>Add a direct video link. Body: <code className="inline">{"{ url, title? }"}</code></td></tr>
+          <tr><td><code className="inline">PATCH /api/library/:id</code>, <code className="inline">DELETE /api/library/:id</code></td><td>Rename, turn on or off, or remove an entry.</td></tr>
+          <tr><td><code className="inline">POST /api/queue</code></td><td>Play a video next. Body: <code className="inline">{"{ id }"}</code></td></tr>
+          <tr><td><code className="inline">POST /api/control/start|stop|skip|restart</code></td><td>Control playback.</td></tr>
+          <tr><td><code className="inline">POST /api/auth/request</code>, <code className="inline">POST /api/auth/verify</code></td><td>Email a sign-in code, then trade it for a session. Bodies: <code className="inline">{"{ email }"}</code> and <code className="inline">{"{ email, code }"}</code></td></tr>
+          <tr><td><code className="inline">GET /api/analytics?range=7d</code></td><td>Totals, a time series and the most aired videos. Ranges: 24h, 7d, 30d, 90d.</td></tr>
+          <tr><td><code className="inline">GET|POST /api/users</code>, <code className="inline">PATCH|DELETE /api/users/:id</code></td><td>Owners only. List, add, change the role of, turn off or remove accounts.</td></tr>
+          <tr><td><code className="inline">GET /api/logs</code></td><td>Owners only. Recent log lines.</td></tr>
+        </tbody>
+      </table>
+
+      <h2>Put it behind HTTPS</h2>
+      <p>If the dashboard faces the internet, put a reverse proxy in front of it. With Caddy, this is the whole config:</p>
+      <Code>{`stream.example.com {
+  reverse_proxy localhost:8080
+}`}</Code>
+
+      <h2>How it stays on air</h2>
+      <p>
+        Each video is played in real time by its own ffmpeg process into a single long-running relay, which holds the connection to every
+        destination. Switching videos never drops the connection. If the relay fails, the server retries with a growing delay and resumes the
+        video where it was. Playback position is saved every few seconds, so a server restart resumes too.
+      </p>
+    </article>
+  );
+}

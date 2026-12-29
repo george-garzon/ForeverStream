@@ -1,0 +1,206 @@
+<!doctype html>
+<!--
+  ForeverStream taste canvas
+  Method: extract-taste (ibelick/skills), applied by hand. The measure script could not run here,
+  so every value below was read by eye from desktop screenshots (≈ where estimated).
+  Design reference: a light, editorial product site with inset rounded panels (captured 2026-12-29).
+  Only the taste was taken: layout relations, spacing rhythm, type pairing and motion.
+  No names, logos, copy, images or brand colours from the reference are used anywhere.
+
+  Feels: calm, airy and editorial; a quiet light page where the one dark "night sky" panel is the hero.
+
+  Rules:
+  1. Headlines are sans 400 at 56/60 (hero) and 44/48 (section), tracking -0.035em, centred, two lines max.
+  2. Each hero holds one italic serif phrase; body copy is serif 19/28 in ink-2, key phrases in accent, never bold.
+  3. Sections sit in inset panels: radius 28px, 16px from the viewport edge, 1px line, no panel shadow.
+  4. Every section opens with a pill chip 30px tall, 1px line, icon in a 20px disc, 24px above the headline.
+  5. Buttons are 44px tall, radius 12px; dark solid primary, white outline secondary; hover lifts 1px in 160ms.
+  6. Nav becomes a white floating pill (radius 18px, 1px line) after 24px of scroll; content max width 1200px.
+
+  Swaps: reference grotesk -> Geist (OFL); reference text serif -> Newsreader (OFL).
+  Avoid: the reference's daylight sky gradient, blue accent, cloud art, laptop mockups, copy and wordmark.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Taste · ForeverStream</title>
+<style>
+  :root {
+    --taste-ground: #f7f6f3;
+    --taste-surface: #ffffff;
+    --taste-panel: #efede8;
+    --taste-ink: #141414;
+    --taste-ink-2: #5e5c57;
+    --taste-line: #e4e1da;
+    --taste-accent: #5b4bd6;
+    --taste-live: #ff4d2e;
+    --taste-night: #17153a;
+    --taste-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+    --taste-serif: "Newsreader", ui-serif, Georgia, serif;
+    --taste-radius: 12px;
+    --taste-radius-lg: 28px;
+    --taste-ease: cubic-bezier(.2, .8, .2, 1);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9e7e1; font-family: var(--taste-sans); color: var(--taste-ink); }
+  header.bar { padding: 20px 24px; font-size: 13px; color: var(--taste-ink-2); }
+  #board { display: flex; flex-wrap: wrap; gap: 24px; padding: 0 24px 48px; align-items: flex-start; }
+  .piece { background: var(--taste-surface); border: 1px solid var(--taste-line); border-radius: 14px; overflow: hidden; }
+  .piece > h2 { margin: 0; padding: 10px 14px; font: 500 12px/1 var(--taste-sans); color: var(--taste-ink-2); border-bottom: 1px solid var(--taste-line); }
+</style>
+</head>
+<body>
+<header class="bar">ForeverStream taste canvas · each piece renders in its own shadow root · add <code>?solo=Name</code> to view one piece</header>
+<main id="board"></main>
+
+<template data-name="Palette ·" data-w="560">
+  <style>
+    .strip { display: flex; height: 120px; }
+    .strip div { display: flex; align-items: flex-end; padding: 8px; font: 500 11px/1.3 var(--taste-sans); }
+    ul { margin: 0; padding: 14px 18px; list-style: none; font: 13px/1.6 var(--taste-sans); color: var(--taste-ink-2); }
+    b { color: var(--taste-ink); font-weight: 500; }
+  </style>
+  <div class="strip">
+    <div style="flex:42;background:var(--taste-ground)">ground</div>
+    <div style="flex:20;background:var(--taste-surface)">surface</div>
+    <div style="flex:12;background:var(--taste-panel)">panel</div>
+    <div style="flex:10;background:var(--taste-night);color:#fff">night</div>
+    <div style="flex:8;background:var(--taste-ink);color:#fff">ink</div>
+    <div style="flex:5;background:var(--taste-accent);color:#fff">accent</div>
+    <div style="flex:3;background:var(--taste-live);color:#fff">live</div>
+  </div>
+  <ul>
+    <li><b>#f7f6f3 ground</b> warm off-white page</li>
+    <li><b>#ffffff surface</b> cards, nav pill, chips</li>
+    <li><b>#17153a night</b> hero panel only, fading to #f2a36b at the horizon</li>
+    <li><b>#5b4bd6 accent</b> inline links and key phrases</li>
+    <li><b>#ff4d2e live</b> on-air dot and live badges, nothing else</li>
+  </ul>
+</template>
+
+<template data-name="Fonts ·" data-w="520">
+  <style>
+    .f { padding: 18px; border-bottom: 1px solid var(--taste-line); }
+    .s { font: 400 40px/1 var(--taste-sans); letter-spacing: -0.035em; }
+    .r { font: italic 400 40px/1 var(--taste-serif); }
+    small { display: block; margin-top: 8px; font: 12px var(--taste-sans); color: var(--taste-ink-2); }
+  </style>
+  <div class="f"><div class="s">Always on air</div><small>Geist 400 headlines, 500 labels and buttons</small></div>
+  <div class="f"><div class="r">while you sleep.</div><small>Newsreader italic for the one hero phrase; regular for body</small></div>
+</template>
+
+<template data-name="Type scale ·" data-w="620">
+  <style>
+    .row { display: grid; grid-template-columns: 150px 1fr; gap: 12px; align-items: baseline; padding: 10px 18px; border-bottom: 1px solid var(--taste-line); }
+    .meta { font: 11px/1.4 var(--taste-sans); color: var(--taste-ink-2); }
+  </style>
+  <div class="row"><span class="meta">Hero · 400 · 56/60 · -0.035em</span><span style="font:400 56px/60px var(--taste-sans);letter-spacing:-.035em">Never off air</span></div>
+  <div class="row"><span class="meta">Section · 400 · 44/48 · -0.035em</span><span style="font:400 44px/48px var(--taste-sans);letter-spacing:-.035em">Built to stay live</span></div>
+  <div class="row"><span class="meta">Card title · 500 · 17/24</span><span style="font:500 17px/24px var(--taste-sans)">Restarts before the cap.</span></div>
+  <div class="row"><span class="meta">Body · serif 400 · 19/28</span><span style="font:400 19px/28px var(--taste-serif);color:var(--taste-ink-2)">Your past streams play around the clock.</span></div>
+  <div class="row"><span class="meta">Small · 400 · 15/22</span><span style="font:400 15px/22px var(--taste-sans);color:var(--taste-ink-2)">Runs on a $5 server.</span></div>
+  <div class="row"><span class="meta">Chip · 500 · 13/1</span><span style="font:500 13px/1 var(--taste-sans)">Library</span></div>
+</template>
+
+<template data-name="Signature ·" data-w="900">
+  <style>
+    .sky { position: relative; height: 420px; margin: 16px; border-radius: var(--taste-radius-lg); overflow: hidden;
+      background: linear-gradient(180deg, #17153a 0%, #2d2566 45%, #8a5a8c 78%, #f2a36b 100%); color: #fff; text-align: center; }
+    .stars { position: absolute; inset: 0; background-image: radial-gradient(1px 1px at 20% 20%, #fff8, transparent), radial-gradient(1px 1px at 70% 12%, #fff9, transparent), radial-gradient(1.5px 1.5px at 40% 30%, #fff6, transparent), radial-gradient(1px 1px at 85% 40%, #fff7, transparent); }
+    .chip { display: inline-flex; gap: 8px; align-items: center; margin-top: 64px; height: 30px; padding: 0 12px 0 6px; border-radius: 999px; background: #ffffff1f; border: 1px solid #ffffff33; font: 500 13px var(--taste-sans); }
+    .dot { width: 20px; height: 20px; border-radius: 50%; background: #ffffff26; display: grid; place-items: center; }
+    .dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--taste-live); animation: pulse 1.6s var(--taste-ease) infinite; }
+    h1 { margin: 24px 0 0; font: 400 56px/60px var(--taste-sans); letter-spacing: -.035em; }
+    h1 em { font-family: var(--taste-serif); }
+    p { margin: 16px auto 0; max-width: 460px; font: 19px/28px var(--taste-serif); color: #ffffffc0; }
+    button { position: absolute; right: 14px; bottom: 14px; font: 500 12px var(--taste-sans); border-radius: 8px; border: 1px solid #ffffff44; background: #0004; color: #fff; padding: 6px 10px; }
+    button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    .paused i { animation-play-state: paused; }
+    @keyframes pulse { 50% { transform: scale(1.6); opacity: .4; } }
+    @media (prefers-reduced-motion: reduce) { .dot i { animation: none; } }
+  </style>
+  <div class="sky"><div class="stars"></div>
+    <span class="chip"><span class="dot"><i></i></span>On air for 312 days</span>
+    <h1>Your channel, live<br><em>while you sleep.</em></h1>
+    <p>ForeverStream replays your past broadcasts around the clock on a second channel you own.</p>
+    <button type="button" data-pause>Pause</button>
+  </div>
+  <script>taste.setup = (root) => { const b = root.querySelector('[data-pause]'); b.onclick = () => { root.querySelector('.sky').classList.toggle('paused'); b.textContent = b.textContent === 'Pause' ? 'Play' : 'Pause'; }; };</script>
+</template>
+
+<template data-name="Buttons ·" data-w="460">
+  <style>
+    .wrap { display: flex; gap: 12px; padding: 22px; flex-wrap: wrap; }
+    a { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border-radius: var(--taste-radius); font: 500 15px var(--taste-sans); text-decoration: none; transition: transform 160ms var(--taste-ease), box-shadow 160ms var(--taste-ease); }
+    .p { background: var(--taste-ink); color: #fff; }
+    .s { background: var(--taste-surface); color: var(--taste-ink); border: 1px solid var(--taste-line); }
+    a:hover { transform: translateY(-1px); box-shadow: 0 6px 16px -8px #0003; }
+    a:active { transform: translateY(0); box-shadow: none; }
+    a:focus-visible { outline: 2px solid var(--taste-accent); outline-offset: 2px; }
+    .d { opacity: .45; pointer-events: none; }
+  </style>
+  <div class="wrap"><a class="p" href="#">Self-host free</a><a class="s" href="#">See how it works</a><a class="s d" href="#" aria-disabled="true">Disabled</a></div>
+</template>
+
+<template data-name="Chip ·" data-w="320">
+  <style>
+    .wrap { padding: 22px; }
+    span.c { display: inline-flex; gap: 8px; align-items: center; height: 30px; padding: 0 12px 0 5px; border-radius: 999px; background: var(--taste-surface); border: 1px solid var(--taste-line); font: 500 13px var(--taste-sans); color: var(--taste-accent); }
+    span.c b { width: 20px; height: 20px; border-radius: 50%; background: var(--taste-accent); }
+  </style>
+  <div class="wrap"><span class="c"><b></b>Library</span></div>
+</template>
+
+<template data-name="Feature card ·" data-w="420">
+  <style>
+    .card { margin: 18px; padding: 20px; border-radius: 18px; border: 1px solid var(--taste-line); background: var(--taste-surface); transition: border-color 160ms var(--taste-ease); }
+    .card:hover { border-color: #cfcac0; }
+    h3 { margin: 0; font: 500 17px/24px var(--taste-sans); }
+    p { margin: 6px 0 0; font: 15px/22px var(--taste-sans); color: var(--taste-ink-2); }
+  </style>
+  <div class="card" tabindex="0"><h3>Restarts before the cap.</h3><p>Platforms end long broadcasts. ForeverStream reconnects first and resumes mid-video.</p></div>
+</template>
+
+<template data-name="Application ·" data-w="600">
+  <style>
+    .app { margin: 18px; border: 1px solid var(--taste-line); border-radius: 18px; overflow: hidden; }
+    .top { display: flex; justify-content: space-between; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--taste-line); font: 500 14px var(--taste-sans); }
+    .live { color: var(--taste-live); font-size: 12px; }
+    .row { display: flex; justify-content: space-between; padding: 12px 18px; font: 14px var(--taste-sans); border-bottom: 1px solid var(--taste-line); }
+    .row span { color: var(--taste-ink-2); }
+    .bar { height: 4px; background: var(--taste-panel); margin: 0 18px 16px; border-radius: 4px; }
+    .bar i { display: block; width: 38%; height: 100%; background: var(--taste-ink); border-radius: 4px; }
+  </style>
+  <div class="app">
+    <div class="top">Dashboard · Now playing <span class="live">● On air 47h restart in 3h</span></div>
+    <div class="row">Speedrun night, part 2 <span>1:12:40 / 3:08:11</span></div>
+    <div class="bar"><i></i></div>
+    <div class="row">Up next <span>Community games, March</span></div>
+  </div>
+</template>
+
+<script>
+  window.taste = {};
+  const board = document.getElementById('board');
+  const solo = new URLSearchParams(location.search).get('solo');
+  document.querySelectorAll('template[data-name]').forEach((t) => {
+    if (solo && !t.dataset.name.startsWith(solo)) return;
+    const box = document.createElement('section');
+    box.className = 'piece';
+    box.style.width = (t.dataset.w || 480) + 'px';
+    box.innerHTML = '<h2></h2>';
+    box.firstChild.textContent = t.dataset.name;
+    const host = document.createElement('div');
+    box.appendChild(host);
+    const root = host.attachShadow({ mode: 'open' });
+    const frag = t.content.cloneNode(true);
+    const script = frag.querySelector('script');
+    if (script) script.remove();
+    root.appendChild(frag);
+    board.appendChild(box);
+    if (script) { taste.setup = null; new Function(script.textContent)(); if (taste.setup) taste.setup(root); }
+  });
+</script>
+</body>
+</html>

@@ -1,1 +1,48 @@
 # ForeverStream
+
+Replay your past streams around the clock on a second channel you own. ForeverStream is open source and self-hosted.
+
+| Part | Folder | What it is |
+|---|---|---|
+| Website | `apps/web` | Next.js marketing site and docs: landing page, self-host guide, extension page |
+| Server | `apps/server` | The 24/7 streaming app with a web dashboard (email-code sign-in, team accounts, analytics) |
+| Extension | `apps/extension` | Chrome extension: now playing, up next, live badge and go-live notifications |
+| Design | `taste/foreverstream` | The design taste canvas: tokens, rules and reference pieces |
+
+## What the server does
+
+- Plays a library of your videos (media folder, direct links, or YouTube and Twitch imports via yt-dlp) in order, newest first, shuffle or smart shuffle, forever.
+- Sends one encode to several RTMP destinations at once (Twitch, YouTube, Kick, any RTMP server) without dropping the connection between videos.
+- Starts a new broadcast before Twitch's 48-hour limit and resumes the same video. Retries on failures and resumes after a server restart.
+- Optional stinger clip between videos, a rerun label in the stream title, and title updates per video on Twitch.
+- Twitch chat bot (`!now`, `!next`, `!live`, `!vote`, `!skip` for mods), chat voting on the next video, and go-live alerts in chat and Discord when your main channel starts.
+- Dashboard with sign-in by emailed one-time code, owner, editor and viewer roles, analytics (uptime, viewers, chat, most aired videos) and a public status feed for the extension.
+
+## Run it
+
+```sh
+# Server (Docker, includes ffmpeg and yt-dlp)
+cd apps/server
+cp .env.example .env    # set ADMIN_TOKEN and OWNER_EMAIL, optionally SMTP_URL
+docker compose up -d --build
+# Dashboard: http://localhost:8080
+
+# Or without Docker (needs Node 20+ and ffmpeg)
+npm install
+npm run build -w @foreverstream/server
+ADMIN_TOKEN=change-me OWNER_EMAIL=you@example.com npm start -w @foreverstream/server
+
+# Website
+npm run dev:web                       # http://localhost:3000
+docker build -f apps/web/Dockerfile -t foreverstream-web .   # self-host the site
+
+# Extension
+npm run build -w @foreverstream/extension
+# chrome://extensions > Developer mode > Load unpacked > apps/extension/dist/extension
+```
+
+Full setup, settings and API reference: the self-host page of the website (`apps/web/app/self-host/page.tsx`).
+
+## Use it responsibly
+
+Only rebroadcast content you own or have permission to use, label the channel as reruns, and follow each platform's current rules.
