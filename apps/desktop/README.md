@@ -1,4 +1,4 @@
-# ForeverStream for Windows (preview)
+# ForeverStream for Mac and Windows (preview)
 
 The ForeverStream server and dashboard in one app. It plays recordings straight from your PC, so a 24-hour stream doesn't have to be copied or uploaded first.
 
@@ -35,6 +35,16 @@ The button needs a Twitch application, and stays hidden without one:
 
 1. At [dev.twitch.tv/console](https://dev.twitch.tv/console), register an application. Set **Client Type** to **Public** and the redirect URL to `http://localhost:3000` (it's required but not used).
 2. Put its Client ID in `TWITCH_CLIENT_ID` in `src/server.mjs`. It isn't a secret. To try one without editing the file, set the `TWITCH_CLIENT_ID` environment variable.
+
+## Release it
+
+GitHub builds both installers (`.github/workflows/desktop-release.yml`):
+
+1. Set the new `version` in `apps/desktop/package.json`, and write what changed in `apps/desktop/release-notes/<version>.md`.
+2. Once that is on `main`, tag it: `git tag v<version> && git push origin v<version>`.
+3. When the run finishes, open the draft on the [Releases page](https://github.com/george-garzon/ForeverStream/releases), try the installers, then choose **Publish release**.
+
+Pull requests that change the app or server also build both installers, and keep them on the run's page.
 
 ## How it works
 
