@@ -30,6 +30,11 @@ export interface ImportJob {
   startedAt: string;
 }
 
+/** Files yt-dlp writes while it downloads and merges, such as "x.f137.mp4" and "x.temp.mp4". */
+export function isPartial(name: string): boolean {
+  return /\.f\d+(-\d+)?\.[a-z0-9]+$|\.temp\.[a-z0-9]+$|\.part$/i.test(name);
+}
+
 function idFor(key: string): string {
   return createHash("sha1").update(key).digest("hex").slice(0, 12);
 }
@@ -128,7 +133,7 @@ export class Library {
         continue;
       }
       if (st.isDirectory()) this.walk(full, out);
-      else if (VIDEO_EXT.has(path.extname(name).toLowerCase())) out.push(full);
+      else if (VIDEO_EXT.has(path.extname(name).toLowerCase()) && !isPartial(name)) out.push(full);
     }
     return out;
   }
@@ -271,6 +276,21 @@ export class Library {
     }
     this.save();
     return item;
+  }
+
+  /** Turn many videos on or off at once. Returns how many changed. */
+  setEnabled(ids: unknown, enabled: boolean): number {
+    if (!Array.isArray(ids)) throw new Error("ids must be a list");
+    const want = new Set(ids.filter((x): x is string => typeof x === "string"));
+    let changed = 0;
+    for (const item of this.items) {
+      if (!want.has(item.id) || item.enabled === enabled) continue;
+      item.enabled = enabled;
+      if (enabled && item.error && item.error !== "File not found in the media folder") item.error = null;
+      changed++;
+    }
+    if (changed) this.save();
+    return changed;
   }
 
   /** Removes the entry only. Files in the media folder are never deleted. */

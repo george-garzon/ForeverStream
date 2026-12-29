@@ -80,6 +80,27 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         <li><strong>Direct links:</strong> choose <em>Stream from the link</em> for a video file or HLS address that ffmpeg can read.</li>
       </ul>
       <p>Only add videos you own or have permission to rebroadcast. Removing an item from the library never deletes the file.</p>
+      <h3>Pick what plays</h3>
+      <p>
+        Each video has an <em>On</em> box. Only videos that are on go into the rotation. Filter the list by title, date range,
+        where a video came from, length, or whether it has been played, then use <em>Turn on all shown</em> or
+        {" "}<em>Turn off all shown</em> to change everything the filter shows at once.
+      </p>
+      <h3 id="sources">Automatic sources</h3>
+      <p>Under <em>Automatic sources</em> on the Library tab, a channel can pull in new videos on its own. Each source checks on a timer you set (every 15 minutes at the most) and files land in <code className="inline">media/&lt;channel&gt;/sync/&lt;source&gt;</code>. Nothing is deleted here when it disappears from the source.</p>
+      <ul>
+        <li><strong>My past broadcasts:</strong> pick Twitch or YouTube and type your channel name. ForeverStream reads that channel&apos;s past broadcasts page with yt-dlp and downloads the newest ones it doesn&apos;t have yet. Kick isn&apos;t supported: it has no past broadcasts page that tools can read, so import Kick VODs one link at a time.</li>
+        <li><strong>Playlist or channel link:</strong> any YouTube playlist or channel page that yt-dlp can list.</li>
+        <li><strong>S3 folder:</strong> an S3-compatible bucket and folder (Amazon S3, Cloudflare R2, Backblaze B2, MinIO). Use an access key that can only read that bucket.</li>
+        <li><strong>Google Drive, Dropbox and more:</strong> through rclone, which the Docker image includes. Run <code className="inline">docker compose exec foreverstream rclone config --config /data/rclone.conf</code> once to add a remote, then enter it as <code className="inline">remote:folder</code>, for example <code className="inline">gdrive:Streams</code>.</li>
+      </ul>
+      <p>
+        Platforms&apos; terms: YouTube&apos;s terms don&apos;t allow downloading videos except through YouTube&apos;s own
+        features or with its written permission, and that includes your own channel. Twitch offers no supported way for
+        apps to download VODs. Downloading your own past broadcasts this way may go against those terms and could put your
+        account at risk. The safest ways to get your own footage are recording on the Uploads tab, YouTube Studio&apos;s
+        download button, and cloud folders you control.
+      </p>
 
       <h2>4. Add a destination</h2>
       <p>Use a separate channel for reruns, so your main channel stays yours.</p>

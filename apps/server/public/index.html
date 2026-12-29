@@ -126,13 +126,62 @@
           </form>
           <p class="muted small">Only add videos you own or have permission to rebroadcast.</p>
           <ul class="jobs" id="jobs"></ul>
+          <div class="lib-filters" id="lib-filters">
+            <label>Search <input type="search" id="f-text" placeholder="Title" /></label>
+            <label>From <input type="date" id="f-from" /></label>
+            <label>To <input type="date" id="f-to" /></label>
+            <label>Came from <select id="f-origin"><option value="">Anywhere</option></select></label>
+            <label>Show
+              <select id="f-state">
+                <option value="">Everything</option>
+                <option value="on">Turned on</option>
+                <option value="off">Turned off</option>
+                <option value="never">Never played</option>
+                <option value="error">Has a problem</option>
+              </select>
+            </label>
+            <label>Length
+              <select id="f-length">
+                <option value="">Any</option>
+                <option value="0-15">Under 15 min</option>
+                <option value="15-60">15 to 60 min</option>
+                <option value="60-180">1 to 3 hours</option>
+                <option value="180-">Over 3 hours</option>
+              </select>
+            </label>
+            <button class="btn btn-sm" type="button" id="f-clear">Clear filters</button>
+          </div>
+          <div class="row gap wrap-row" id="lib-bulk">
+            <span class="muted small" id="lib-count"></span>
+            <button class="btn btn-sm" type="button" id="bulk-on" data-min-role="editor">Turn on all shown</button>
+            <button class="btn btn-sm" type="button" id="bulk-off" data-min-role="editor">Turn off all shown</button>
+          </div>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>On</th><th>Title</th><th>Length</th><th>Date</th><th>Plays</th><th></th></tr></thead>
+              <thead><tr><th>On</th><th>Title</th><th>Length</th><th>Date</th><th>From</th><th>Plays</th><th></th></tr></thead>
               <tbody id="library-rows"></tbody>
             </table>
           </div>
           <p class="muted" id="library-empty">No videos yet. Copy files into the media folder and press Scan, or add a link above.</p>
+        </div>
+        <div class="card" data-min-role="editor">
+          <div class="row between wrap-row">
+            <div>
+              <h2>Automatic sources</h2>
+              <p class="muted small">New videos from these arrive in the library on their own. Files go in this channel's <code>sync</code> folder and are never deleted when they disappear from the source. Only add channels, playlists and folders that are yours.</p>
+            </div>
+          </div>
+          <div id="source-list" class="stack"></div>
+          <div class="row gap wrap-row">
+            <button class="btn" type="button" data-add-source="platform">Add my past broadcasts</button>
+            <button class="btn" type="button" data-add-source="playlist">Add a playlist or channel link</button>
+            <button class="btn" type="button" data-add-source="s3">Add an S3 folder</button>
+            <button class="btn" type="button" data-add-source="rclone">Add Google Drive, Dropbox or other (rclone)</button>
+          </div>
+          <div class="row gap">
+            <button class="btn btn-primary" type="button" id="save-sources">Save sources</button>
+            <span class="muted small" id="sources-saved" role="status"></span>
+          </div>
         </div>
       </section>
 

@@ -397,6 +397,30 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     }
   }
 
+  // ---------- Automatic sources ----------
+  if (p === "/api/sources") {
+    need("editor");
+    if (method === "GET") return send(res, 200, { sources: ch.sources.redacted() });
+    if (method === "PUT") {
+      try {
+        ch.sources.replace((await readJson(req)).sources);
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+      return send(res, 200, { sources: ch.sources.redacted() });
+    }
+  }
+  const srcRun = /^\/api\/sources\/([A-Za-z0-9-]{1,40})\/run$/.exec(p);
+  if (srcRun && method === "POST") {
+    need("editor");
+    try {
+      ch.sources.runNow(srcRun[1]);
+    } catch {
+      throw new HttpError(404, "No such source");
+    }
+    return send(res, 202, { ok: true });
+  }
+
   // ---------- Analytics ----------
   if (p === "/api/analytics" && method === "GET") {
     const range = url.searchParams.get("range") ?? "7d";
@@ -424,6 +448,17 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     return send(res, 200, { items: library.items, queue: playlist.queue, jobs: library.jobs });
   }
   if (p === "/api/library/scan" && method === "POST") return send(res, 200, await library.scan());
+  if (p === "/api/library/bulk" && method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.enabled !== "boolean") throw new HttpError(400, "enabled must be true or false");
+    try {
+      const changed = library.setEnabled(body.ids, body.enabled);
+      if (changed) playlist.rebuild(streamer.now?.item.id);
+      return send(res, 200, { changed });
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+  }
   if (p === "/api/library/url" && method === "POST") {
     const body = await readJson(req);
     if (typeof body.url !== "string") throw new HttpError(400, "url is required");
