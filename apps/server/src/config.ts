@@ -114,7 +114,11 @@ export interface Env {
   ffmpeg: string;
   ffprobe: string;
   ytdlp: string;
+  /** Path to an Electron program yt-dlp can use as Node, which it needs for YouTube. Set by the desktop app. */
+  ytdlpElectron: string;
   adminToken: string;
+  /** Running inside the desktop app: folders anywhere on the PC can be added, and they are watched for new videos. */
+  desktop: boolean;
 }
 
 function ensureDir(dir: string): string {
@@ -144,7 +148,9 @@ export function loadEnv(): Env {
     ffmpeg: process.env.FFMPEG_PATH ?? "ffmpeg",
     ffprobe: process.env.FFPROBE_PATH ?? "ffprobe",
     ytdlp: process.env.YTDLP_PATH ?? "yt-dlp",
+    ytdlpElectron: process.env.YTDLP_ELECTRON ?? "",
     adminToken,
+    desktop: process.env.FOREVERSTREAM_DESKTOP === "1",
   };
 }
 
@@ -174,7 +180,7 @@ export function mergeKnown<T>(base: T, patch: unknown): T {
  */
 export function validDestinationUrl(url: string): boolean {
   if (/^(rtmps?|srt):\/\//i.test(url)) return true;
-  return process.env.ALLOW_FILE_DESTINATIONS === "1" && url.startsWith("/");
+  return process.env.ALLOW_FILE_DESTINATIONS === "1" && path.isAbsolute(url);
 }
 
 export function normalizeDestinations(list: unknown, previous: Destination[]): Destination[] {

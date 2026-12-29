@@ -1,5 +1,6 @@
 import { createReadStream, existsSync, statSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
@@ -237,6 +238,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
       user: auth.user,
       sessions: auth.user ? users.sessionsFor(auth.user.id, auth.sessionToken ?? undefined) : [],
       mailConfigured: mailer.configured,
+      desktop: ctx.env.desktop,
     });
   }
   const mySession = /^\/api\/me\/sessions\/([a-f0-9]{16})$/.exec(p);
@@ -382,9 +384,27 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     }
   }
   if (p === "/api/library" && method === "GET") {
-    return send(res, 200, { items: library.items, queue: playlist.queue, jobs: library.jobs });
+    return send(res, 200, {
+      items: library.items, queue: playlist.queue, jobs: library.jobs,
+      folders: library.folders, mediaDir: library.allowFolders ? ch.mediaDir : undefined, scanning: library.scanning,
+    });
   }
   if (p === "/api/library/scan" && method === "POST") return send(res, 200, await library.scan());
+  if (p === "/api/library/folders" && library.allowFolders && (method === "POST" || method === "DELETE")) {
+    need("owner");
+    const folder = (await readJson(req)).path;
+    if (method === "POST") {
+      try {
+        await library.addFolder(folder);
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+    } else {
+      if (!library.removeFolder(folder)) throw new HttpError(404, "Not found");
+      playlist.refresh(streamer.now?.item.id);
+    }
+    return send(res, 200, { folders: library.folders });
+  }
   if (p === "/api/library/url" && method === "POST") {
     const body = await readJson(req);
     if (typeof body.url !== "string") throw new HttpError(400, "url is required");
@@ -479,7 +499,7 @@ function serveStatic(res: ServerResponse, pathname: string): boolean {
   return true;
 }
 
-export function startHttp(ctx: Ctx): http.Server {
+export function startHttp(ctx: Ctx, onListening?: (port: number) => void): http.Server {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     try {
@@ -496,6 +516,11 @@ export function startHttp(ctx: Ctx): http.Server {
       send(res, status, { error: status === 500 ? "Server error" : (err as Error).message });
     }
   });
-  server.listen(ctx.env.port, ctx.env.host, () => log.info(`Dashboard on http://${ctx.env.host}:${ctx.env.port}`));
+  server.listen(ctx.env.port, ctx.env.host, () => {
+    // Port 0 asks for any free port.
+    const { port } = server.address() as AddressInfo;
+    log.info(`Dashboard on http://${ctx.env.host}:${port}`);
+    onListening?.(port);
+  });
   return server;
 }

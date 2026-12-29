@@ -1,18 +1,20 @@
 // Run with: npm test -w @foreverstream/server  (builds first, then uses Node's test runner)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, existsSync } from "node:fs";
+import { appendFileSync, mkdtempSync, mkdirSync, existsSync, renameSync, utimesSync, writeFileSync } from "node:fs";
 import { execFileSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const dist = path.join(here, "..", "dist");
-const { mergeKnown, normalizeDestinations, SettingsStore, DEFAULT_SETTINGS } = await import(path.join(dist, "config.js"));
-const { UserStore } = await import(path.join(dist, "users.js"));
-const { redactKeys } = await import(path.join(dist, "streamer.js"));
-const { Playlist } = await import(path.join(dist, "playlist.js"));
+const load = (file) => import(pathToFileURL(path.join(dist, file)).href);
+const { mergeKnown, normalizeDestinations, SettingsStore, DEFAULT_SETTINGS } = await load("config.js");
+const { UserStore } = await load("users.js");
+const { redactKeys, Streamer } = await load("streamer.js");
+const { Playlist } = await load("playlist.js");
+const { Library } = await load("library.js");
 
 const tmp = (name) => mkdtempSync(path.join(tmpdir(), `fs-${name}-`));
 
@@ -104,6 +106,122 @@ test("playlist: rebuilding keeps the place, and smart shuffle never stalls", () 
   for (let i = 0; i < 20; i++) assert.ok(pl.next(), "always something to play");
 });
 
+test("playlist: new recordings join a shuffled rotation without starting it over", () => {
+  const make = (id) => ({ id, title: id, enabled: true, error: null, durationSec: 60, originalDate: null, addedAt: "", lastPlayedAt: null });
+  const items = ["a", "b", "c", "d"].map(make);
+  const lib = { items, get: (id) => items.find((x) => x.id === id), playable: () => items };
+  const pl = new Playlist(lib, tmp("pl2"), () => "shuffle", () => 0);
+  const played = [pl.next().id, pl.next().id];
+  items.push(make("new"));
+  pl.refresh(played[1]);
+  for (let i = 0; i < 3; i++) played.push(pl.next().id);
+  assert.deepEqual([...played].sort(), ["a", "b", "c", "d", "new"], "everything plays once before the loop");
+});
+
+/** A library whose probe is faked, so these tests need no ffmpeg. */
+function folderLibrary() {
+  const root = tmp("folders");
+  const [dataDir, mediaDir, recordings] = ["data", "media", "recordings"].map((d) => path.join(root, d));
+  for (const d of [dataDir, mediaDir, recordings]) mkdirSync(d);
+  const open = () => {
+    const lib = new Library({ dataDir, mediaDir, desktop: true });
+    lib.probe = async () => ({ durationSec: 100, date: null, title: null });
+    return lib;
+  };
+  const video = (name, ageHours) => {
+    const file = path.join(recordings, name);
+    writeFileSync(file, "x");
+    const when = Date.now() / 1000 - ageHours * 3600;
+    utimesSync(file, when, when);
+    return file;
+  };
+  return { root, recordings, mediaDir, open, video };
+}
+
+test("folders: videos play in place, removed ones stay away, and an unplugged drive comes back", async () => {
+  const f = folderLibrary();
+  const a = f.video("a.mkv", 100);
+  f.video("b.mkv", 100);
+  let lib = f.open();
+  await lib.addFolder(f.recordings);
+  await lib.scan({ auto: true });
+  assert.equal(lib.items.length, 2);
+  const item = lib.items.find((i) => i.title === "a");
+  assert.equal(lib.inputFor(item), a);
+  await assert.rejects(lib.addFolder(f.recordings), /already/);
+  await assert.rejects(lib.addFolder("relative"), /Choose/);
+
+  lib.remove(item.id);
+  lib = f.open(); // the choice survives a restart
+  await lib.scan({ auto: true });
+  assert.equal(lib.items.length, 1, "an automatic scan leaves it out");
+  await lib.scan();
+  assert.equal(lib.items.length, 2, "asking for a scan brings it back");
+
+  renameSync(f.recordings, f.recordings + "-unplugged");
+  await lib.scan({ auto: true });
+  assert.equal(lib.playable().length, 0);
+  renameSync(f.recordings + "-unplugged", f.recordings);
+  await lib.scan({ auto: true });
+  assert.equal(lib.playable().length, 2);
+
+  assert.ok(lib.removeFolder(f.recordings));
+  assert.equal(lib.items.length, 0);
+  assert.ok(existsSync(a), "files are never deleted");
+});
+
+test("folders: a recording in progress waits until it stops growing", async () => {
+  const f = folderLibrary();
+  // An hour-old modified time with a file that still grows is what Windows shows for an open recording.
+  const file = f.video("live.mkv", 1);
+  const lib = f.open();
+  const realNow = Date.now;
+  const start = realNow();
+  const at = (sec) => (Date.now = () => start + sec * 1000);
+  try {
+    await lib.addFolder(f.recordings);
+    assert.equal((await lib.scan({ auto: true })).waiting, 1);
+    appendFileSync(file, "more");
+    at(60);
+    assert.equal((await lib.scan({ auto: true })).waiting, 1, "it grew, so the wait starts again");
+    at(120);
+    assert.equal((await lib.scan({ auto: true })).added, 1);
+
+    // Paused, added, then resumed: the length is read again.
+    appendFileSync(file, "even more");
+    lib.probe = async () => ({ durationSec: 200, date: null, title: null });
+    at(180);
+    await lib.scan({ auto: true });
+    assert.equal(lib.items[0].durationSec, 100);
+    at(240);
+    await lib.scan({ auto: true });
+    assert.equal(lib.items[0].durationSec, 200);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
+test("time asleep doesn't move the place in a video, and waking up reconnects", () => {
+  let saved = null;
+  const s = new Streamer({}, {}, { savePosition: (id, pos) => (saved = pos) }, () => ({ output: { restartAfterHours: 47 } }));
+  const realNow = Date.now;
+  const start = realNow();
+  const reasons = [];
+  s.restart = async (reason) => reasons.push([reason, s.positionSec]);
+  Object.assign(s, { wantRunning: true, state: "on-air", timer: {}, lastTick: start, now: { item: { id: "x" }, isStinger: false, startedAt: start, seekSec: 1000 } });
+  try {
+    Date.now = () => start + 10_000;
+    s.tick();
+    assert.equal(saved, 1010);
+    Date.now = () => start + 5 * 3600_000;
+    s.tick();
+    assert.match(reasons[0][0], /asleep/);
+    assert.ok(reasons[0][1] < 1040, `resumes near 1010s, got ${reasons[0][1]}`);
+  } finally {
+    Date.now = realNow;
+  }
+});
+
 // ---------------------------------------------------------------- HTTP: roles, CSRF, channels
 const hasFfmpeg = (() => { try { execFileSync("ffmpeg", ["-version"]); return true; } catch { return false; } })();
 
@@ -185,6 +303,8 @@ test("every route checks roles, cookie requests need the header, and status leak
     const pub = JSON.stringify((await srv.call("GET", "/api/status")).data);
     assert.ok(!pub.includes("SECRET"));
     assert.ok(!pub.includes("rtmp://"));
+    // Folders elsewhere on the machine are for the desktop app only.
+    assert.equal((await srv.call("POST", `/api/channels/${ch}/library/folders`, { ...T, body: { path: srv.root } })).status, 404);
     // A file path as a destination is refused.
     assert.equal((await srv.call("PUT", `/api/channels/${ch}/settings`, { ...E, body: { destinations: [{ url: "file:///tmp/x.flv" }] } })).status, 400);
   } finally {

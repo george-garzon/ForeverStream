@@ -38,6 +38,16 @@
     </div>
   </div>
 
+  <dialog id="ask" class="card ask" aria-labelledby="ask-label">
+    <form method="dialog" class="stack-sm">
+      <label><span id="ask-label"></span> <input id="ask-input" maxlength="200" required /></label>
+      <div class="row wrap-row">
+        <button class="btn btn-primary" value="ok">Save</button>
+        <button class="btn btn-ghost" value="cancel" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
   <div id="app" hidden>
     <header class="top">
       <div class="brand"><img src="/icon.svg" width="28" height="28" alt="" />
@@ -111,9 +121,19 @@
           <div class="row between wrap-row">
             <div>
               <h2>Library</h2>
-              <p class="muted small">Videos in the media folder are added when you scan. Removing an item never deletes the file.</p>
+              <p class="muted small" id="library-help">Videos in the media folder are added when you scan. Removing an item never deletes the file.</p>
             </div>
             <button class="btn" id="scan">Scan media folder</button>
+          </div>
+          <div id="folders" hidden>
+            <p class="kicker">Folders on this PC</p>
+            <ul class="sessions" id="folder-list"></ul>
+            <div class="row gap wrap-row">
+              <button class="btn btn-primary" id="add-folder">Add a folder</button>
+              <span class="muted small" id="scan-state" role="status"></span>
+            </div>
+            <p class="error" id="folder-error" role="alert"></p>
+            <p class="kicker">From a link</p>
           </div>
           <form class="row gap wrap-row" id="add-form">
             <input type="url" id="add-url" placeholder="https://… a past broadcast or a direct video link" required />
@@ -163,7 +183,7 @@
               <label>Channel name <input name="channelName" /></label>
               <label>Watch page link <input name="watchUrl" type="url" placeholder="https://twitch.tv/your-rerun-channel" /></label>
               <label>Stream title <input name="titleTemplate" /><span class="hint">{title} is the video title</span></label>
-              <label class="check"><input type="checkbox" name="autoStart" /> Start streaming when the server starts</label>
+              <label class="check"><input type="checkbox" name="autoStart" /> <span id="auto-start-label">Start streaming when the server starts</span></label>
             </div>
           </div>
           <div class="card">

@@ -1,17 +1,45 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, type Stats } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import type { Env } from "./config.js";
 import { logger } from "./log.js";
 
 
 const VIDEO_EXT = new Set([".mp4", ".mkv", ".mov", ".flv", ".webm", ".ts", ".m4v", ".avi"]);
+/** Pieces yt-dlp leaves next to a download until it has merged them, e.g. "Title [id].f137.mp4". */
+const DOWNLOAD_PART = /\]\.(f[\w-]+|temp)\.\w+$/;
+/** Files changed this recently may still be growing. Longer than the longest recording we expect. */
+const RECENT_MS = 48 * 3600_000;
+/** How long a recent file's size must hold still before it is added. */
+const SETTLE_MS = 50_000;
+const MISSING = "File not found in the media folder";
+const MISSING_IN_FOLDER = "File not found. If it's on an external drive, check that it's plugged in.";
+const isMissing = (error: string | null) => error === MISSING || error === MISSING_IN_FOLDER;
+
+/** Windows and macOS treat paths that differ only by case as the same file. */
+const pathKey = (p: string) => (process.platform === "linux" ? p : p.toLowerCase());
+
+function isInside(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  return rel !== ".." && !rel.startsWith(".." + path.sep) && !path.isAbsolute(rel);
+}
+
+export interface ScanResult {
+  added: number;
+  missing: number;
+  /** New files that look like they are still being recorded or copied. */
+  waiting: number;
+}
 
 export interface LibraryItem {
   id: string;
   title: string;
+  /** File paths are relative to the media folder, or absolute for videos in an added folder. */
   source: { type: "file"; path: string } | { type: "url"; url: string };
+  /** Size when it was last probed. Missing on entries from older versions and links. */
+  sizeBytes?: number;
   durationSec: number;
   addedAt: string;
   /** When the video was first streamed or made, if known. Used for "newest" order. */
@@ -44,7 +72,7 @@ function titleFromFile(file: string): string {
 
 export function run(cmd: string, args: string[], timeoutMs = 120_000): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
@@ -64,7 +92,18 @@ export function run(cmd: string, args: string[], timeoutMs = 120_000): Promise<{
 export class Library {
   items: LibraryItem[] = [];
   jobs: ImportJob[] = [];
+  /** Folders outside the media folder that belong to this channel. */
+  folders: string[] = [];
+  /** Called after a scan added videos or changed which ones can play. */
+  onScanChange: (() => void) | null = null;
+  /** Files the user removed, by id, so automatic scans don't bring them back. */
+  private removed: Record<string, string> = {};
+  private sizes = new Map<string, { size: number; since: number }>();
+  private unreadable = new Map<string, string>();
+  private lastScan: Promise<unknown> = Promise.resolve();
+  private pendingScans = 0;
   private file: string;
+  private foldersFile: string;
 
   private log: ReturnType<typeof logger>;
 
@@ -76,6 +115,16 @@ export class Library {
         this.items = JSON.parse(readFileSync(this.file, "utf8"));
       } catch (err) {
         this.log.error(`Could not read library: ${(err as Error).message}`);
+      }
+    }
+    this.foldersFile = path.join(env.dataDir, "folders.json");
+    if (existsSync(this.foldersFile)) {
+      try {
+        const saved = JSON.parse(readFileSync(this.foldersFile, "utf8"));
+        this.removed = saved.removed ?? {};
+        if (env.desktop) this.folders = saved.folders ?? [];
+      } catch (err) {
+        this.log.error(`Could not read folders: ${(err as Error).message}`);
       }
     }
   }
@@ -109,71 +158,174 @@ export class Library {
     return { durationSec: Math.floor(Number(data.format?.duration ?? 0)), date, title: tags.title ?? null };
   }
 
-  private walk(dir: string, out: string[] = []): string[] {
-    for (const name of readdirSync(dir)) {
-      if (name.startsWith(".")) continue;
+  /** Reads folders without blocking: the live stream passes through this process, and a sleepy drive can take seconds to answer. */
+  private async walk(dir: string, out: string[] = []): Promise<string[]> {
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      return out; // unplugged drive or no permission
+    }
+    for (const entry of entries) {
+      const name = entry.name;
+      if (name.startsWith(".") || name.startsWith("$") || name === "System Volume Information") continue;
       const full = path.join(dir, name);
-      let st;
-      try {
-        st = lstatSync(full);
-      } catch {
-        continue;
-      }
+      const isVideo = VIDEO_EXT.has(path.extname(name).toLowerCase()) && !DOWNLOAD_PART.test(name);
       // Symlinked folders are skipped so a link loop can't hang the scan.
-      if (st.isSymbolicLink()) {
-        try {
-          if (statSync(full).isFile() && VIDEO_EXT.has(path.extname(name).toLowerCase())) out.push(full);
-        } catch { /* broken link */ }
-        continue;
-      }
-      if (st.isDirectory()) this.walk(full, out);
-      else if (VIDEO_EXT.has(path.extname(name).toLowerCase())) out.push(full);
+      if (entry.isSymbolicLink()) {
+        if (isVideo && (await stat(full).catch(() => null))?.isFile()) out.push(full);
+      } else if (entry.isDirectory()) await this.walk(full, out);
+      else if (isVideo) out.push(full);
     }
     return out;
   }
 
-  /** Find new video files in the media folder and probe them. Missing files are flagged, not removed. */
-  async scan(): Promise<{ added: number; missing: number }> {
-    const files = this.walk(this.env.mediaDir);
+  /**
+   * False while a file may still be recording or copying. Windows can report an old modified time for a file that is
+   * still open, so a recent file must also keep the same size for a minute.
+   */
+  private settled(file: string, st: Stats): boolean {
+    const now = Date.now();
+    if (now - st.mtimeMs > RECENT_MS) return true;
+    const seen = this.sizes.get(file);
+    if (!seen || seen.size !== st.size) {
+      this.sizes.set(file, { size: st.size, since: now });
+      return false;
+    }
+    return now - seen.since >= SETTLE_MS;
+  }
+
+  /**
+   * Find new video files in the media folder and any added folders, and probe them. Missing files are flagged, not removed.
+   * An automatic scan leaves out videos the user removed; asking for a scan brings them back.
+   */
+  scan(opts: { auto?: boolean } = {}): Promise<ScanResult> {
+    this.pendingScans++;
+    const result = this.lastScan.then(() => this.doScan(opts.auto === true)).finally(() => this.pendingScans--);
+    this.lastScan = result.catch(() => undefined);
+    return result;
+  }
+
+  get scanning(): boolean {
+    return this.pendingScans > 0;
+  }
+
+  private async doScan(auto: boolean): Promise<ScanResult> {
+    if (!auto && Object.keys(this.removed).length) {
+      this.removed = {};
+      this.saveFolders();
+    }
+    const known = new Map<string, LibraryItem>();
+    for (const item of this.items) if (item.source.type === "file") known.set(pathKey(this.inputFor(item)), item);
     let added = 0;
-    for (const file of files) {
-      const rel = path.relative(this.env.mediaDir, file);
-      const id = idFor("file:" + rel);
-      if (this.get(id)) continue;
-      try {
-        const meta = await this.probe(file);
-        const st = statSync(file);
-        this.items.push({
-          id,
-          title: meta.title || titleFromFile(file),
-          source: { type: "file", path: rel },
-          durationSec: meta.durationSec,
-          addedAt: new Date().toISOString(),
-          originalDate: meta.date ?? st.mtime.toISOString(),
-          enabled: true,
-          plays: 0,
-          lastPlayedAt: null,
-          error: meta.durationSec > 0 ? null : "Could not read the length of this file",
-        });
-        added++;
-      } catch (err) {
-        this.log.warn(`Skipping ${rel}: ${(err as Error).message}`);
+    let waiting = 0;
+    let changed = false;
+    for (const root of [this.env.mediaDir, ...this.folders]) {
+      const watched = root !== this.env.mediaDir;
+      for (const file of await this.walk(root)) {
+        // The folder can be taken away while its videos are being read.
+        if (watched && !this.folders.includes(root)) break;
+        const st = await stat(file).catch(() => null);
+        if (!st) continue;
+        const existing = known.get(pathKey(file));
+        if (existing && (existing.sizeBytes === undefined || existing.sizeBytes === st.size)) continue;
+        const ref = watched ? file : path.relative(root, file);
+        const id = existing?.id ?? idFor("file:" + ref);
+        if (!existing && this.removed[id]) continue;
+        const version = `${st.size}:${st.mtimeMs}`;
+        if (auto && this.unreadable.get(file) === version) continue;
+        if ((auto || watched) && !this.settled(file, st)) {
+          waiting++;
+          continue;
+        }
+        this.sizes.delete(file);
+        try {
+          const meta = await this.probe(file);
+          const error = meta.durationSec > 0 ? null : "Could not read the length of this file";
+          if (existing) {
+            // The file grew after it was added, for example a recording that was paused.
+            Object.assign(existing, { durationSec: meta.durationSec, sizeBytes: st.size, error });
+          } else {
+            if (this.removed[id] || (watched && !this.folders.includes(root))) continue;
+            const item: LibraryItem = {
+              id,
+              title: meta.title || titleFromFile(file),
+              source: { type: "file", path: ref },
+              sizeBytes: st.size,
+              durationSec: meta.durationSec,
+              addedAt: new Date().toISOString(),
+              originalDate: meta.date ?? st.mtime.toISOString(),
+              enabled: true,
+              plays: 0,
+              lastPlayedAt: null,
+              error,
+            };
+            this.items.push(item);
+            known.set(pathKey(file), item);
+            added++;
+          }
+          changed = true;
+          this.unreadable.delete(file);
+        } catch (err) {
+          this.unreadable.set(file, version);
+          this.log.warn(`Skipping ${ref}: ${(err as Error).message}`);
+        }
       }
     }
     let missing = 0;
-    for (const item of this.items) {
+    for (const item of [...this.items]) {
       if (item.source.type !== "file") continue;
-      const exists = existsSync(path.join(this.env.mediaDir, item.source.path));
+      const exists = await stat(this.inputFor(item)).then(() => true, () => false);
+      const before = item.error;
       if (!exists) {
-        item.error = "File not found in the media folder";
+        item.error = path.isAbsolute(item.source.path) ? MISSING_IN_FOLDER : MISSING;
         missing++;
-      } else if (item.error === "File not found in the media folder") {
+      } else if (isMissing(item.error)) {
         item.error = null;
       }
+      if (item.error !== before) changed = true;
     }
+    if (changed) {
+      this.save();
+      this.onScanChange?.();
+    }
+    if (added || (missing && changed)) this.log.info(`Scan: ${added} added, ${missing} missing`);
+    return { added, missing, waiting };
+  }
+
+  // ---------- Folders outside the media folder (desktop app) ----------
+  get allowFolders(): boolean {
+    return this.env.desktop;
+  }
+
+  async addFolder(folder: unknown): Promise<void> {
+    if (typeof folder !== "string" || !path.isAbsolute(folder)) throw new Error("Choose a folder on this computer");
+    const dir = path.resolve(folder);
+    if (!(await stat(dir).catch(() => null))?.isDirectory()) throw new Error("That folder can't be opened");
+    if ([this.env.mediaDir, ...this.folders].some((root) => isInside(root, dir))) throw new Error("That folder is already in this channel");
+    this.folders.push(dir);
+    this.saveFolders();
+    this.log.info(`Added folder ${dir}`);
+    this.scan({ auto: true }).catch((err) => this.log.error(`Scan failed: ${(err as Error).message}`));
+  }
+
+  /** Forgets a folder and its videos. The files stay where they are. */
+  removeFolder(folder: unknown): boolean {
+    const dir = this.folders.find((f) => f === folder);
+    if (!dir) return false;
+    this.folders = this.folders.filter((f) => f !== dir);
+    const gone = (file: string) => isInside(dir, file) && ![this.env.mediaDir, ...this.folders].some((root) => isInside(root, file));
+    this.items = this.items.filter((i) => i.source.type !== "file" || !gone(this.inputFor(i)));
+    for (const [id, file] of Object.entries(this.removed)) if (gone(file)) delete this.removed[id];
+    this.saveFolders();
     this.save();
-    if (added || missing) this.log.info(`Scan: ${added} added, ${missing} missing`);
-    return { added, missing };
+    return true;
+  }
+
+  private saveFolders(): void {
+    const tmp = this.foldersFile + ".tmp";
+    writeFileSync(tmp, JSON.stringify({ folders: this.folders, removed: this.removed }, null, 2));
+    renameSync(tmp, this.foldersFile);
   }
 
   /** Add a direct video URL (HTTP, HLS) that ffmpeg can read. */
@@ -215,6 +367,7 @@ export class Library {
     mkdirSync(dir, { recursive: true });
     const child = spawn(this.env.ytdlp, [
       "--no-playlist",
+      ...(this.env.ytdlpElectron ? ["--js-runtimes", `node:${this.env.ytdlpElectron}`] : []),
       // Keep the chat replay next to the video when the site has one, so auto clips can read it.
       "--write-subs", "--sub-langs", "live_chat,rechat", "--no-abort-on-error",
       "--restrict-filenames",
@@ -224,7 +377,11 @@ export class Library {
       "--newline",
       "--",
       url,
-    ], { stdio: ["ignore", "pipe", "pipe"] });
+    ], {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      env: this.env.ytdlpElectron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env,
+    });
     child.stdout.on("data", (d: Buffer) => {
       const line = d.toString().trim().split("\n").pop();
       if (line) job.message = line.slice(0, 200);
@@ -253,7 +410,7 @@ export class Library {
   }
 
   inputFor(item: LibraryItem): string {
-    return item.source.type === "file" ? path.join(this.env.mediaDir, item.source.path) : item.source.url;
+    return item.source.type === "file" ? path.resolve(this.env.mediaDir, item.source.path) : item.source.url;
   }
 
   update(id: string, patch: { title?: unknown; enabled?: unknown; originalDate?: unknown }): LibraryItem {
@@ -263,7 +420,7 @@ export class Library {
     if (typeof patch.enabled === "boolean") {
       item.enabled = patch.enabled;
       // Turning a video back on gives it another try after a playback error. A missing file stays flagged.
-      if (patch.enabled && item.error && item.error !== "File not found in the media folder") item.error = null;
+      if (patch.enabled && item.error && !isMissing(item.error)) item.error = null;
     }
     if (typeof patch.originalDate === "string" && !Number.isNaN(Date.parse(patch.originalDate))) {
       item.originalDate = new Date(patch.originalDate).toISOString();
@@ -275,6 +432,11 @@ export class Library {
   /** Removes the entry only. Files in the media folder are never deleted. */
   remove(id: string): boolean {
     const before = this.items.length;
+    const item = this.get(id);
+    if (item?.source.type === "file") {
+      this.removed[id] = this.inputFor(item);
+      this.saveFolders();
+    }
     this.items = this.items.filter((i) => i.id !== id);
     this.save();
     return this.items.length < before;

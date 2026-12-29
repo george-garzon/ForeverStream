@@ -12,6 +12,9 @@ const QUALITY: Record<Exclude<Settings["output"]["quality"], "copy">, { w: numbe
   "1080p60": { w: 1920, h: 1080, fps: 60 },
 };
 
+const TICK_MS = 10_000;
+const SLEEP_GAP_MS = 60_000;
+
 export interface NowPlaying {
   item: LibraryItem;
   isStinger: boolean;
@@ -62,6 +65,8 @@ export class Streamer extends EventEmitter {
   private restarting = false;
   /** Videos in a row that failed within seconds. Several in a row means the problem isn't the videos. */
   private quickFails = 0;
+  /** When the timer last ran. A long gap means the computer was asleep. */
+  private lastTick = Date.now();
 
   constructor(
     private env: Env,
@@ -76,7 +81,9 @@ export class Streamer extends EventEmitter {
 
   get positionSec(): number {
     if (!this.now) return 0;
-    return this.now.seekSec + (Date.now() - this.now.startedAt) / 1000;
+    // Time spent asleep doesn't count, or a video would resume hours past where it stopped.
+    const until = this.timer ? Math.min(Date.now(), this.lastTick + TICK_MS * 2) : Date.now();
+    return this.now.seekSec + Math.max(0, until - this.now.startedAt) / 1000;
   }
 
   get nextRestartAt(): number | null {
@@ -97,7 +104,8 @@ export class Streamer extends EventEmitter {
     const resume = this.playlist.resumePoint;
     const item = resume && this.library.get(resume.id);
     await this.startSession(item ? { item, seekSec: resume!.positionSec } : null);
-    if (!this.timer) this.timer = setInterval(() => this.tick(), 10_000);
+    this.lastTick = Date.now();
+    if (!this.timer && this.wantRunning) this.timer = setInterval(() => this.tick(), TICK_MS);
   }
 
   stop(): void {
@@ -150,13 +158,22 @@ export class Streamer extends EventEmitter {
   }
 
   private tick(): void {
+    const sleptMs = Date.now() - this.lastTick - TICK_MS;
+    if (this.wantRunning && sleptMs > SLEEP_GAP_MS && this.state === "on-air" && !this.restarting) {
+      // The platforms dropped the connection long ago. Reconnect and pick up where the video was.
+      void this.restart(`the computer was asleep for ${Math.round(sleptMs / 60_000)} min`, 2);
+      this.lastTick = Date.now();
+      return;
+    }
+    this.lastTick = Date.now();
     if (!this.wantRunning) return;
     const restartAt = this.nextRestartAt;
     if (restartAt && Date.now() >= restartAt && this.state === "on-air" && !this.restarting) {
       void this.restart("scheduled restart before the platform time limit");
       return;
     }
-    if (this.now && !this.now.isStinger) this.playlist.savePosition(this.now.item.id, this.positionSec);
+    // While reconnecting, the video isn't moving, so the saved position mustn't either.
+    if (this.state === "on-air" && this.now && !this.now.isStinger) this.playlist.savePosition(this.now.item.id, this.positionSec);
   }
 
   /** Stop a producer's output reaching the relay at once, so two videos never mix in the outgoing stream. */
@@ -193,7 +210,7 @@ export class Streamer extends EventEmitter {
       "-tag:v", "7", "-tag:a", "10",
       "-f", "tee", tee,
     ];
-    const relay = spawn(this.env.ffmpeg, args, { stdio: ["pipe", "ignore", "pipe"] });
+    const relay = spawn(this.env.ffmpeg, args, { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });
     this.relay = relay;
     this.sessionStartedAt = Date.now();
     relay.stdin!.on("error", () => { /* relay died; handled on exit */ });
@@ -288,7 +305,7 @@ export class Streamer extends EventEmitter {
     }
     args.push("-output_ts_offset", offset.toFixed(3), "-muxdelay", "0", "-f", "mpegts", "pipe:1");
 
-    const producer = spawn(this.env.ffmpeg, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const producer = spawn(this.env.ffmpeg, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     this.producer = producer;
     this.now = { item, isStinger, startedAt: Date.now(), seekSec: seek };
     this.lastWasStinger = isStinger;

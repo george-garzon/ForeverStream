@@ -30,6 +30,8 @@ export class Channel {
   community: Community;
   dataDir: string;
   mediaDir: string;
+  private autoStartPending = false;
+  private closed = false;
 
   constructor(public meta: ChannelMeta, env: Env) {
     this.dataDir = path.join(env.dataDir, "channels", meta.id);
@@ -42,6 +44,7 @@ export class Channel {
     if (this.settings.settings.channelName === "My 24/7 channel") this.settings.update({ channelName: meta.name });
     this.library = new Library(chEnv, `library:${tag}`);
     this.playlist = new Playlist(this.library, this.dataDir, () => this.settings.settings.playback.order, () => this.settings.settings.playback.repeatGap);
+    this.library.onScanChange = () => this.playlist.refresh(this.streamer.now?.isStinger ? undefined : this.streamer.now?.item.id);
     this.streamer = new Streamer(chEnv, this.library, this.playlist, () => this.settings.settings, `stream:${tag}`);
     this.analytics = new Analytics(this.dataDir);
     this.community = new Community(() => this.settings.settings, this.streamer, this.playlist, this.analytics, `community:${tag}`);
@@ -70,11 +73,38 @@ export class Channel {
   }
 
   async init(): Promise<void> {
-    await this.library.scan();
     this.community.configure();
-    if (this.settings.settings.autoStart) {
-      this.streamer.start().catch((err) => log.warn(`${this.meta.slug}: auto start skipped: ${(err as Error).message}`));
+    this.autoStartPending = this.settings.settings.autoStart;
+    if (this.library.allowFolders) {
+      // Added folders can be big or on a slow drive. Open the dashboard now and read them in the background.
+      void this.watch();
+      return;
     }
+    await this.library.scan();
+    this.tryAutoStart();
+  }
+
+  /** Desktop app: pick up new recordings. Also starts a channel whose drive wasn't ready when the app opened. */
+  async watch(): Promise<void> {
+    if (this.library.scanning) return;
+    try {
+      await this.library.scan({ auto: true });
+    } catch (err) {
+      log.warn(`${this.meta.slug}: scan failed: ${(err as Error).message}`);
+    }
+    if (!this.closed) this.tryAutoStart();
+  }
+
+  private tryAutoStart(): void {
+    if (!this.autoStartPending) return;
+    if (!this.settings.settings.autoStart || this.streamer.state !== "stopped") {
+      this.autoStartPending = false;
+      return;
+    }
+    this.streamer.start().then(
+      () => (this.autoStartPending = false),
+      (err) => log.warn(`${this.meta.slug}: auto start skipped: ${(err as Error).message}`),
+    );
   }
 
   tick(): void {
@@ -85,6 +115,7 @@ export class Channel {
   }
 
   shutdown(): void {
+    this.closed = true;
     this.streamer.stop();
     this.analytics.close();
     this.community.close();

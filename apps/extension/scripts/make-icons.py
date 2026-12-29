@@ -29,4 +29,8 @@ d.ellipse([dx - r, cy - r - ay * 0.95, dx + r, cy + r - ay * 0.95], fill=(255, 7
 OUT.mkdir(parents=True, exist_ok=True)
 for size in (16, 32, 48, 128):
     img.resize((size, size), Image.LANCZOS).save(OUT / f"icon-{size}.png")
+DESKTOP = Path(__file__).resolve().parents[2] / "desktop" / "assets"
+DESKTOP.mkdir(parents=True, exist_ok=True)
+img.save(DESKTOP / "icon.png")
+img.resize((32, 32), Image.LANCZOS).save(DESKTOP / "tray.png")
 print("icons written to", OUT)

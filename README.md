@@ -6,6 +6,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 |---|---|---|
 | Website | `apps/web` | Next.js marketing site and docs: landing page, self-host guide, extension page |
 | Server | `apps/server` | The 24/7 streaming app with a web dashboard (email-code sign-in, team accounts, analytics) |
+| Desktop app | `apps/desktop` | Windows app (preview): the server and dashboard in one installer, playing recordings straight from your PC |
 | Extension | `apps/extension` | Chrome extension: now playing, up next, live badge and go-live notifications |
 | Auto clips | `apps/clipper` | Optional Python worker: finds moments from chat and volume, renders vertical clips, review queue, YouTube Shorts |
 | Design | `taste/foreverstream` | The design taste canvas: tokens, rules and reference pieces |
@@ -33,6 +34,10 @@ docker compose up -d --build
 npm install
 npm run build -w @foreverstream/server
 ADMIN_TOKEN=change-me OWNER_EMAIL=you@example.com npm start -w @foreverstream/server
+
+# Windows desktop app (details in apps/desktop/README.md)
+npm install && npm install --prefix apps/desktop
+npm run dist --prefix apps/desktop    # writes apps/desktop/dist/ForeverStream-Setup-<version>.exe
 
 # Website
 npm run dev:web                       # http://localhost:3000

@@ -13,3 +13,5 @@ apps/server/clipper-data/
 apps/server/clips/
 __pycache__/
 *.pyc
+apps/desktop/vendor/
+apps/desktop/staged/
