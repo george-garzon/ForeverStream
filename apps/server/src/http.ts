@@ -338,6 +338,11 @@ async function clipsRoute(ch: Channel, auth: Auth, need: (r: Role) => void, req:
   } else if ((sub === "/frame" || sub === "/detect-webcam") && method === "POST") {
     const info = itemInfo(body.itemId);
     body = { path: info.path, durationSec: info.durationSec, t: Number(body.t) || 60 };
+  } else if (sub === "/marker" && method === "POST") {
+    // Never forward a path from the browser: the clipper reads whatever file or link it is given.
+    const info = itemInfo(body.itemId);
+    const t = Number(body.t);
+    body = { itemId: info.id, title: info.title, path: info.path, t: Number.isFinite(t) && t >= 0 ? t : 0, reason: typeof body.reason === "string" ? body.reason.slice(0, 120) : undefined };
   } else if (/\/approve$|\/reject$/.test(sub)) {
     body = { ...body, by: auth.user?.email ?? "admin token" };
   } else if (/\/post$/.test(sub)) {

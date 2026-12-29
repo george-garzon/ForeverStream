@@ -6,6 +6,7 @@ from __future__ import annotations
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import tempfile
@@ -37,6 +38,25 @@ def safe_source(path: str) -> str:
     return str(p)
 
 
+def num(value, default: float | None = None) -> float:
+    """A finite number from a request body. JSON here allows NaN and Infinity, which would break FFmpeg's times."""
+    if value is None and default is not None:
+        return default
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        raise ApiError(400, "Expected a number")
+    if not math.isfinite(n):
+        raise ApiError(400, "Expected a finite number")
+    return n
+
+
+def need(body: dict, key: str):
+    if not isinstance(body, dict) or body.get(key) is None:
+        raise ApiError(400, f"{key} is required")
+    return body[key]
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = f"ForeverStreamClipper/{__version__}"
 
@@ -59,9 +79,12 @@ class Handler(BaseHTTPRequestHandler):
         if not n:
             return {}
         try:
-            return json.loads(self.rfile.read(n))
-        except json.JSONDecodeError:
+            body = json.loads(self.rfile.read(n))
+        except (json.JSONDecodeError, UnicodeDecodeError):
             raise ApiError(400, "Invalid JSON")
+        if not isinstance(body, dict):
+            raise ApiError(400, "Expected a JSON object")
+        return body
 
     def _file(self, path: Path, ctype: str) -> None:
         if not path.exists():
@@ -161,34 +184,35 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Pick at least one video")
             ids = []
             for it in items[:50]:
-                ids.append(db.add_job(ch, "scan", {"itemId": str(it["id"]), "title": str(it.get("title", ""))[:200],
-                                                    "path": safe_source(str(it["path"])), "durationSec": it.get("durationSec")}))
+                dur = num(it.get("durationSec"), 0.0) if isinstance(it, dict) else 0.0
+                ids.append(db.add_job(ch, "scan", {"itemId": str(need(it, "id")), "title": str(it.get("title", ""))[:200],
+                                                    "path": safe_source(str(need(it, "path"))), "durationSec": dur or None}))
             return self._send(202, {"jobs": ids})
         if rest == "/marker" and method == "POST":
             # A !clip from chat, or a manual marker: clip the moment just before the given time.
             body = self._json()
             s = db.get_settings(ch)["chatClip"]
-            t = float(body.get("t", 0))
-            length = float(s.get("lengthSec", 30))
+            t = max(0.0, num(body.get("t"), 0.0))
+            length = min(180.0, max(5.0, num(s.get("lengthSec"), 30.0)))
             start, end = max(0.0, t - length + 5), t + 5
-            cid = db.add_clip(channel=ch, item_id=str(body["itemId"]), item_title=str(body.get("title", ""))[:200],
-                              source=safe_source(str(body["path"])), start=start, end=end, peak=t, score=1.0,
+            cid = db.add_clip(channel=ch, item_id=str(need(body, "itemId")), item_title=str(body.get("title", ""))[:200],
+                              source=safe_source(str(need(body, "path"))), start=start, end=end, peak=t, score=1.0,
                               reasons=[str(body.get("reason") or "Marked from chat")[:120]], signals={}, status="rendering",
                               title=str(body.get("title", ""))[:200], description="", notes=[], origin="marker")
             db.add_job(ch, "render", {"clipId": cid, "title": body.get("title")})
             return self._send(202, {"clipId": cid})
         if rest == "/frame" and method == "POST":
             body = self._json()
-            src = safe_source(str(body["path"]))
+            src = safe_source(str(need(body, "path")))
             out = config.DATA_DIR / f"frame-{ch}.jpg"
-            render.frame_jpeg(src, float(body.get("t", 60)), out)
+            render.frame_jpeg(src, num(body.get("t"), 60.0), out)
             return self._send(200, {"ok": True})
         if rest == "/frame.jpg" and method == "GET":
             return self._file(config.DATA_DIR / f"frame-{ch}.jpg", "image/jpeg")
         if rest == "/detect-webcam" and method == "POST":
             body = self._json()
-            src = safe_source(str(body["path"]))
-            dur = float(body.get("durationSec") or 600)
+            src = safe_source(str(need(body, "path")))
+            dur = num(body.get("durationSec"), 600.0) or 600.0
             with tempfile.TemporaryDirectory() as tmp:
                 frames = []
                 for i, frac in enumerate((0.2, 0.4, 0.6, 0.8)):
@@ -234,12 +258,16 @@ class Handler(BaseHTTPRequestHandler):
                                **({"title": body["title"].strip()[:100]} if isinstance(body.get("title"), str) else {}))
                 return self._send(200, db.get_clip(cid))
             if sub == "/reject" and method == "POST":
+                if clip["status"] in ("posting", "posted"):
+                    raise ApiError(409, "This clip is already on YouTube. Remove it there instead.")
                 db.update_clip(cid, status="rejected", reviewed=time.time(), reviewed_by=str(self._json().get("by", ""))[:120])
                 return self._send(200, db.get_clip(cid))
             if sub == "/trim" and method == "POST":
+                if clip["status"] in ("posting", "posted"):
+                    raise ApiError(409, "This clip is already on YouTube, so it can't be trimmed")
                 body = self._json()
-                start = max(0.0, float(clip["start"]) + float(body.get("startDelta", 0)))
-                end = max(start + 3, float(clip["end"]) + float(body.get("endDelta", 0)))
+                start = max(0.0, float(clip["start"]) + num(body.get("startDelta"), 0.0))
+                end = max(start + 3, float(clip["end"]) + num(body.get("endDelta"), 0.0))
                 if end - start > 180:
                     raise ApiError(400, "Clips can be at most 3 minutes")
                 db.update_clip(cid, start=round(start, 2), end=round(end, 2), status="rendering", error=None)
@@ -256,6 +284,8 @@ class Handler(BaseHTTPRequestHandler):
                                         "watchUrl": body.get("watchUrl", "")})
                 return self._send(202, {"ok": True})
             if sub == "" and method == "DELETE":
+                if clip["status"] == "posting":
+                    raise ApiError(409, "This clip is uploading to YouTube. Try again when it finishes.")
                 for f in (out, thumb):
                     f.unlink(missing_ok=True)
                 db.update_clip(cid, status="deleted")
