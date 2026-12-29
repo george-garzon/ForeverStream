@@ -1,12 +1,19 @@
 # ForeverStream
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/web/public/shots/app-library-dark.webp" />
+  <img src="apps/web/public/shots/app-library-light.webp" alt="The ForeverStream Mac app: the Library tab with a grid of past streams, and the channel on air" width="100%" />
+</picture>
+
 Replay your past streams around the clock on a second channel you own. ForeverStream is open source and self-hosted.
+
+**[Download the desktop app](https://github.com/george-garzon/ForeverStream/releases)** for Mac (Apple silicon) or Windows.
 
 | Part | Folder | What it is |
 |---|---|---|
 | Website | `apps/web` | Next.js marketing site and docs: landing page, feature guides, self-host guide, extension page |
 | Server | `apps/server` | The 24/7 streaming app with a web dashboard (email-code sign-in, team accounts, analytics) |
-| Desktop app | `apps/desktop` | Windows app (preview): the server and dashboard in one installer, playing recordings straight from your PC |
+| Desktop app | `apps/desktop` | Mac and Windows app (preview): the server and dashboard in one installer, playing recordings straight from your computer |
 | Extension | `apps/extension` | Chrome extension: now playing, up next, live badge and go-live notifications |
 | Auto clips | `apps/clipper` | Optional Python worker: finds moments from chat and volume, renders vertical clips, review queue, YouTube Shorts |
 | Design | `taste/foreverstream` | The design taste canvas: tokens, rules and reference pieces |

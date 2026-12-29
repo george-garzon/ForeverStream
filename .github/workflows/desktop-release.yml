@@ -1,0 +1,85 @@
+# Builds the Mac and Windows apps.
+#   Pull request or manual run: builds both and keeps the installers on the run's page.
+#   Tag such as v0.1.0:         also makes a draft release. Nobody else sees it until you publish it.
+name: Desktop release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "apps/desktop/**"
+      - "apps/server/**"
+      - ".github/workflows/desktop-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac, os: macos-latest, script: "dist:mac", file: "*.dmg" }
+          - { name: Windows, os: windows-latest, script: dist, file: "*.exe" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            apps/desktop/package-lock.json
+      - name: Check that the tag matches the app's version and has release notes
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          version=$(node -p "require('./apps/desktop/package.json').version")
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "::error::The tag is $GITHUB_REF_NAME but apps/desktop/package.json says $version"; exit 1; }
+          [ -f "apps/desktop/release-notes/$version.md" ] || { echo "::error::Add apps/desktop/release-notes/$version.md first"; exit 1; }
+      - run: npm ci
+      - run: npm ci --prefix apps/desktop
+      - run: npm run ${{ matrix.script }} --prefix apps/desktop
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ForeverStream-${{ matrix.name }}
+          path: apps/desktop/dist/${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    name: Draft release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Make the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          files="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          (cd installers && sha256sum -- *.dmg *.exe > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          {
+            cat "apps/desktop/release-notes/$version.md"
+            printf '\n## Download\n\n'
+            printf -- '- [Mac (Apple silicon)](%s/ForeverStream-%s-arm64.dmg)\n' "$files" "$version"
+            printf -- '- [Windows (64-bit)](%s/ForeverStream-Setup-%s.exe)\n' "$files" "$version"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" installers/* --draft --verify-tag --title "$version" --notes-file notes.md
