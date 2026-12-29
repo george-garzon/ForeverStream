@@ -1,8 +1,8 @@
 // Shared helpers for the popup, options page and background worker.
-export const DEFAULTS = { serverUrl: "", adminToken: "", notifyLive: true, notifyItem: false };
+export const DEFAULTS = { serverUrl: "", channel: "", adminToken: "", notifyLive: true, notifyItem: false };
 
 export async function getConfig() {
-  const sync = await chrome.storage.sync.get(["serverUrl", "notifyLive", "notifyItem"]);
+  const sync = await chrome.storage.sync.get(["serverUrl", "channel", "notifyLive", "notifyItem"]);
   // The admin token stays on this device only.
   const local = await chrome.storage.local.get(["adminToken"]);
   return { ...DEFAULTS, ...sync, ...local };
@@ -14,14 +14,22 @@ export function normalizeUrl(raw) {
   return url.origin;
 }
 
-export async function fetchStatus(serverUrl) {
-  const res = await fetch(`${serverUrl}/api/status`, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+export async function fetchChannels(serverUrl) {
+  const res = await fetch(`${serverUrl}/api/channels/public`, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+  if (!res.ok) return [];
+  return (await res.json()).channels || [];
+}
+
+/** Status of one channel, or of the server's first channel when none is picked. */
+export async function fetchStatus(serverUrl, channel = "") {
+  const path = channel ? `/api/channels/${encodeURIComponent(channel)}/status` : "/api/status";
+  const res = await fetch(`${serverUrl}${path}`, { cache: "no-store", signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`Server answered ${res.status}`);
   return res.json();
 }
 
-export async function control(serverUrl, adminToken, action) {
-  const res = await fetch(`${serverUrl}/api/control/${action}`, {
+export async function control(serverUrl, adminToken, action, channel) {
+  const res = await fetch(`${serverUrl}/api/channels/${encodeURIComponent(channel)}/control/${action}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${adminToken}` },
     signal: AbortSignal.timeout(15000),

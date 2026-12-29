@@ -51,23 +51,31 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
       <table>
         <thead><tr><th>Role</th><th>Can do</th></tr></thead>
         <tbody>
-          <tr><td>Owner</td><td>Everything, plus managing the team and reading the server log.</td></tr>
-          <tr><td>Editor</td><td>Start, stop and skip, manage the library, destinations and settings.</td></tr>
+          <tr><td>Owner</td><td>Everything, plus adding and removing channels, managing the team and reading the server log.</td></tr>
+          <tr><td>Editor</td><td>Start, stop and skip, manage the library, destinations and settings of every channel.</td></tr>
           <tr><td>Viewer</td><td>See what is playing, the library and analytics. Changes nothing.</td></tr>
         </tbody>
       </table>
       <p>The Account tab lists the devices you are signed in on, and lets you sign any of them out.</p>
+      <h3>Several channels</h3>
+      <p>
+        One server can run several 24/7 channels, for example your gameplay archive and a separate music channel. Owners add them on the Channels
+        tab. Each channel has its own videos, play order, destinations, chat bot, alerts and analytics, and the switcher at the top of the dashboard
+        moves between them. A channel&apos;s videos go in its own folder inside the media folder, named after the channel, such as{" "}
+        <code className="inline">media/speedrun-archive</code>. Each channel that streams at the same time needs its own share of CPU when it re-encodes.
+      </p>
       <h3>Analytics</h3>
       <p>
-        The Analytics tab shows uptime, hours on air, average and peak viewers, chat messages, commands, votes and the most aired videos for the last
+        For the channel you have open, the Analytics tab shows uptime, hours on air, average and peak viewers, chat messages, commands, votes and the most aired videos for the last
         24 hours, 7, 30 or 90 days. Viewer counts come from the rerun channel on Twitch once a minute, so they need Twitch connected. Numbers are kept
         on your server for 90 days and never name individual viewers.
       </p>
 
       <h2>3. Add your videos</h2>
+      <p>The server starts with one channel, whose videos live in <code className="inline">media/my-channel</code>.</p>
       <ul>
-        <li><strong>Files:</strong> copy videos into the media folder (subfolders are fine) and press <em>Scan media folder</em>.</li>
-        <li><strong>Past broadcasts:</strong> paste a YouTube or Twitch video link and choose <em>Download</em>. It lands in <code className="inline">media/imports</code>.</li>
+        <li><strong>Files:</strong> copy videos into the channel&apos;s folder (subfolders are fine) and press <em>Scan media folder</em>.</li>
+        <li><strong>Past broadcasts:</strong> paste a YouTube or Twitch video link and choose <em>Download</em>. It lands in the channel&apos;s <code className="inline">imports</code> folder.</li>
         <li><strong>Direct links:</strong> choose <em>Stream from the link</em> for a video file or HLS address that ffmpeg can read.</li>
       </ul>
       <p>Only add videos you own or have permission to rebroadcast. Removing an item from the library never deletes the file.</p>
@@ -118,7 +126,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
           <tr><td><code className="inline">COOKIE_SECURE</code></td><td>false</td><td>Set to true when the dashboard is on HTTPS.</td></tr>
           <tr><td><code className="inline">PORT</code></td><td>8080</td><td>Port for the dashboard and API.</td></tr>
           <tr><td><code className="inline">DATA_DIR</code></td><td>./data</td><td>Settings, library and playback position.</td></tr>
-          <tr><td><code className="inline">MEDIA_DIR</code></td><td>./media</td><td>Folder scanned for videos.</td></tr>
+          <tr><td><code className="inline">MEDIA_DIR</code></td><td>./media</td><td>Holds one folder of videos per channel.</td></tr>
           <tr><td><code className="inline">FFMPEG_PATH</code>, <code className="inline">FFPROBE_PATH</code>, <code className="inline">YTDLP_PATH</code></td><td>on PATH</td><td>Where to find the tools.</td></tr>
         </tbody>
       </table>
@@ -131,19 +139,27 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
       <table>
         <thead><tr><th>Request</th><th>Purpose</th></tr></thead>
         <tbody>
-          <tr><td><code className="inline">GET /api/status</code></td><td>Public. Now playing, up next, vote, main channel status. Used by the extension and overlays.</td></tr>
-          <tr><td><code className="inline">GET /api/settings</code>, <code className="inline">PUT /api/settings</code></td><td>Read settings (secrets masked) or change them.</td></tr>
-          <tr><td><code className="inline">GET /api/library</code></td><td>Library items, queue and import jobs.</td></tr>
-          <tr><td><code className="inline">POST /api/library/scan</code></td><td>Scan the media folder.</td></tr>
-          <tr><td><code className="inline">POST /api/library/import</code></td><td>Download a past broadcast with yt-dlp. Body: <code className="inline">{"{ url }"}</code></td></tr>
-          <tr><td><code className="inline">POST /api/library/url</code></td><td>Add a direct video link. Body: <code className="inline">{"{ url, title? }"}</code></td></tr>
-          <tr><td><code className="inline">PATCH /api/library/:id</code>, <code className="inline">DELETE /api/library/:id</code></td><td>Rename, turn on or off, or remove an entry.</td></tr>
-          <tr><td><code className="inline">POST /api/queue</code></td><td>Play a video next. Body: <code className="inline">{"{ id }"}</code></td></tr>
-          <tr><td><code className="inline">POST /api/control/start|stop|skip|restart</code></td><td>Control playback.</td></tr>
+          <tr><td><code className="inline">GET /api/channels/public</code></td><td>Public. Every channel with its state and what it is playing.</td></tr>
+          <tr><td><code className="inline">GET /api/channels/:channel/status</code></td><td>Public. Now playing, up next, vote and main channel status for one channel, by its short name. <code className="inline">GET /api/status</code> gives the first channel.</td></tr>
           <tr><td><code className="inline">POST /api/auth/request</code>, <code className="inline">POST /api/auth/verify</code></td><td>Email a sign-in code, then trade it for a session. Bodies: <code className="inline">{"{ email }"}</code> and <code className="inline">{"{ email, code }"}</code></td></tr>
-          <tr><td><code className="inline">GET /api/analytics?range=7d</code></td><td>Totals, a time series and the most aired videos. Ranges: 24h, 7d, 30d, 90d.</td></tr>
+          <tr><td><code className="inline">GET|POST /api/channels</code>, <code className="inline">PATCH|DELETE /api/channels/:channel</code></td><td>List channels; owners add, rename or remove one. A channel must be stopped before it is removed.</td></tr>
           <tr><td><code className="inline">GET|POST /api/users</code>, <code className="inline">PATCH|DELETE /api/users/:id</code></td><td>Owners only. List, add, change the role of, turn off or remove accounts.</td></tr>
-          <tr><td><code className="inline">GET /api/logs</code></td><td>Owners only. Recent log lines.</td></tr>
+          <tr><td><code className="inline">GET /api/logs</code></td><td>Owners only. Recent log lines for every channel.</td></tr>
+        </tbody>
+      </table>
+      <p>These are per channel, under <code className="inline">/api/channels/:channel</code>:</p>
+      <table>
+        <thead><tr><th>Request</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code className="inline">GET</code>, <code className="inline">PUT .../settings</code></td><td>Read settings (secrets masked) or change them.</td></tr>
+          <tr><td><code className="inline">GET .../library</code></td><td>Library items, queue and import jobs.</td></tr>
+          <tr><td><code className="inline">POST .../library/scan</code></td><td>Scan the channel&apos;s media folder.</td></tr>
+          <tr><td><code className="inline">POST .../library/import</code></td><td>Download a past broadcast with yt-dlp. Body: <code className="inline">{"{ url }"}</code></td></tr>
+          <tr><td><code className="inline">POST .../library/url</code></td><td>Add a direct video link. Body: <code className="inline">{"{ url, title? }"}</code></td></tr>
+          <tr><td><code className="inline">PATCH</code>, <code className="inline">DELETE .../library/:id</code></td><td>Rename, turn on or off, or remove an entry.</td></tr>
+          <tr><td><code className="inline">POST .../queue</code></td><td>Play a video next. Body: <code className="inline">{"{ id }"}</code></td></tr>
+          <tr><td><code className="inline">POST .../control/start|stop|skip|restart</code></td><td>Control playback.</td></tr>
+          <tr><td><code className="inline">GET .../analytics?range=7d</code></td><td>Totals, a time series and the most aired videos. Ranges: 24h, 7d, 30d, 90d.</td></tr>
         </tbody>
       </table>
 

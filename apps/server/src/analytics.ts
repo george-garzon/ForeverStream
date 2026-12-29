@@ -41,6 +41,7 @@ export class Analytics {
   private file: string;
   private chattersThisHour = new Set<string>();
   private dirty = false;
+  private timer: NodeJS.Timeout;
 
   constructor(dataDir: string) {
     this.file = path.join(dataDir, "analytics.json");
@@ -51,7 +52,8 @@ export class Analytics {
         log.error(`Could not read analytics: ${(err as Error).message}`);
       }
     }
-    setInterval(() => this.flush(), 60_000).unref();
+    this.timer = setInterval(() => this.flush(), 60_000);
+    this.timer.unref();
   }
 
   private current(): Bucket {
@@ -91,6 +93,11 @@ export class Analytics {
     b.counters.chatMessages = (b.counters.chatMessages ?? 0) + 1;
     this.chattersThisHour.add(user.toLowerCase());
     b.chatters = this.chattersThisHour.size;
+  }
+
+  close(): void {
+    clearInterval(this.timer);
+    this.flush();
   }
 
   flush(): void {

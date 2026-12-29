@@ -87,7 +87,7 @@ $("watch-live").addEventListener("click", () => openTab(status?.main?.url));
 $("skip").addEventListener("click", async () => {
   $("action-error").textContent = "";
   try {
-    status = await control(cfg.serverUrl, cfg.adminToken, "skip");
+    status = await control(cfg.serverUrl, cfg.adminToken, "skip", cfg.channel || status.channel?.slug);
     fetchedAt = Date.now();
     render();
   } catch (err) {

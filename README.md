@@ -11,6 +11,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 
 ## What the server does
 
+- Runs several 24/7 channels on one server, each with its own videos (`media/<channel>`), destinations, chat bot and analytics.
 - Plays a library of your videos (media folder, direct links, or YouTube and Twitch imports via yt-dlp) in order, newest first, shuffle or smart shuffle, forever.
 - Sends one encode to several RTMP destinations at once (Twitch, YouTube, Kick, any RTMP server) without dropping the connection between videos.
 - Starts a new broadcast before Twitch's 48-hour limit and resumes the same video. Retries on failures and resumes after a server restart.
@@ -25,7 +26,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 cd apps/server
 cp .env.example .env    # set ADMIN_TOKEN and OWNER_EMAIL, optionally SMTP_URL
 docker compose up -d --build
-# Dashboard: http://localhost:8080
+# Dashboard: http://localhost:8080   (preview it with sample data at http://localhost:8080/?demo)
 
 # Or without Docker (needs Node 20+ and ffmpeg)
 npm install
