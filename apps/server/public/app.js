@@ -225,8 +225,44 @@ async function loadStatus() {
   } catch { /* offline; try again next tick */ }
 }
 
+/** Roughly how far viewers are behind each platform's ingest, in seconds. It can't be measured from here. */
+const VIEWER_DELAY = { twitch: 10, kick: 10, youtube: 20, custom: 10 };
+
+/** Where a change of video is: being opened, then on its way to viewers. Null once they should be seeing it. */
+function changeover() {
+  if (status.loading) return { phase: "loading", text: "Loading next video" };
+  const now = status.nowPlaying;
+  if (status.state !== "on-air" || typeof now?.sinceSec !== "number") return null;
+  const delays = (status.destinations || []).filter((d) => d.state === "connected").map((d) => VIEWER_DELAY[d.platform] ?? 10);
+  if (!delays.length) return null;
+  const total = Math.max(...delays);
+  const passed = now.sinceSec + (Date.now() - statusFetchedAt) / 1000;
+  if (passed >= total) return null;
+  return { phase: "reaching", text: `Reaching viewers, about ${Math.ceil(total - passed)}s`, share: passed / total };
+}
+
+/** Draw the circle: spinning while a video loads, filling while it reaches viewers. */
+function drawRing(ring, change) {
+  ring.hidden = !change;
+  ring.classList.toggle("spin", change?.phase === "loading");
+  ring.style.setProperty("--share", change?.phase === "loading" ? "25%" : `${Math.round((change?.share ?? 0) * 100)}%`);
+}
+
+/** Ask again soon while a video loads, instead of at the next regular check. */
+let soon = null;
+function watchLoading() {
+  if (!status.loading || soon) return;
+  soon = setTimeout(() => {
+    soon = null;
+    loadStatus();
+  }, 700);
+}
+
 function renderStatus() {
   if (!status) return;
+  const change = changeover();
+  watchLoading();
+  drawRing($("#skip-ring"), change);
 
   const chip = $("#state-chip");
   chip.className = `chip ${status.state}`;
@@ -239,11 +275,11 @@ function renderStatus() {
   $("#stream-problem").hidden = !problems.length;
   const now = status.nowPlaying;
   const pos = now ? now.positionSec + (Date.now() - statusFetchedAt) / 1000 : 0;
-  $("#now-title").textContent = now ? now.title : "Nothing yet";
-  $("#now-meta").textContent = now
+  $("#now-title").textContent = status.loading?.title ?? (now ? now.title : "Nothing yet");
+  $("#now-meta").textContent = change ? `${change.text}…` : now
     ? `${now.isStinger ? "Stinger · " : ""}${fmt(pos)} of ${fmt(now.durationSec)}${now.originalDate ? ` · first streamed ${new Date(now.originalDate).toLocaleDateString()}` : ""}`
     : "Press Start when your library and a destination are ready.";
-  $("#now-progress").style.width = now && now.durationSec ? `${Math.min(100, (pos / now.durationSec) * 100)}%` : "0";
+  $("#now-progress").style.width = now && !status.loading && now.durationSec ? `${Math.min(100, (pos / now.durationSec) * 100)}%` : "0";
   $("#next-title").textContent = status.upNext ? status.upNext.title : "—";
   const main = status.main;
   if (main) {
@@ -255,10 +291,10 @@ function renderStatus() {
   if (vote) $("#vote-list").replaceChildren(...vote.options.map((o, i) => el("li", {}, `${i + 1}) ${o.title}`, el("strong", {}, `${o.votes}`))));
   const running = status.state !== "stopped";
   $('[data-control="start"]').disabled = running;
-  $('[data-control="skip"]').disabled = !running;
+  $('[data-control="skip"]').disabled = !running || !!status.loading;
   $('[data-control="restart"]').disabled = !running;
   $('[data-control="stop"]').disabled = !running;
-  emit("status", { status, channelId });
+  emit("status", { status, channelId, change });
 }
 
 $$("[data-control]").forEach((b) =>

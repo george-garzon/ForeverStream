@@ -154,8 +154,10 @@ export function publicStatus(ch: Channel) {
           positionSec: Math.floor(streamer.positionSec),
           durationSec: now.item.durationSec,
           originalDate: now.item.originalDate,
+          sinceSec: Math.max(0, (Date.now() - now.startedAt) / 1000),
         }
       : null,
+    loading: streamer.loading ? { title: streamer.loading.title } : null,
     upNext: next ? { id: next.id, title: next.title, durationSec: next.durationSec } : null,
     vote: community.vote,
     main: community.main ? { ...community.main, url: community.mainUrl, channel: s.twitch.mainChannel } : null,

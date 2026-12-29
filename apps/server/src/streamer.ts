@@ -128,6 +128,11 @@ export class Streamer extends EventEmitter {
     return this.waiting?.item.id ?? (this.now?.isStinger ? undefined : this.now?.item.id);
   }
 
+  /** The video being opened to play next, while there is one. */
+  get loading(): LibraryItem | null {
+    return this.opening?.item ?? null;
+  }
+
   get positionSec(): number {
     if (!this.now) return 0;
     if (this.held) return this.held.resume?.seekSec ?? 0;

@@ -209,3 +209,11 @@ td.actions .btn { margin-left: 6px; }
 .source .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
 .source-status { font-size: 13px; }
 .source-status.bad { color: #b42318; }
+
+/* A circle that spins while the next video loads, then fills as it reaches viewers. */
+@property --share { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+.ring { display: inline-block; flex: none; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; border-radius: 50%; background: conic-gradient(var(--accent) var(--share), var(--line-strong) 0); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); mask: radial-gradient(closest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px)); transition: --share 1s linear; }
+.ring[hidden] { display: none; }
+.ring.spin { animation: ring .9s linear infinite; }
+@keyframes ring { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .ring.spin { animation: none; } }

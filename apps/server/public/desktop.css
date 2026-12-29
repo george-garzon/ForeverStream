@@ -75,6 +75,9 @@ html.desktop {
 .dock-btn:disabled { opacity: .4; pointer-events: none; }
 .dock-btn.stop { background: light-dark(#ffeef1, #3b1922); color: var(--bad); }
 .dock-btn .icon svg { width: 16px; height: 16px; }
+.dock-btn { position: relative; }
+.dock-btn .ring { position: absolute; inset: 1px; width: auto; height: auto; margin: 0; }
+.dock-btn:disabled:has(.ring:not([hidden])) { opacity: 1; }
 .dock .progress { height: 3px; margin: 0; }
 .dock.stopped .progress { display: none; }
 

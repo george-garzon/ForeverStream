@@ -266,8 +266,10 @@ test("streamer: when YouTube refuses, a saved video fills in and then it goes ba
     t.fail("ERROR: [youtube] x: Private video");
     library.youtube.forget(ID);
     s.skip();
+    assert.equal(s.loading?.title, "Private", "the dashboard can show what's loading");
     await until("past the private one", () => s.now?.item.title === "saved" || s.now?.item.source.type === "file");
     assert.match(priv.error, /private/);
+    assert.equal(s.loading, null);
     assert.equal(s.waiting, null);
     // With nothing saved, it keeps its place and tries again.
     for (const i of library.items) if (i.source.type === "file") i.enabled = false;

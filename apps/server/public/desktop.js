@@ -107,7 +107,9 @@ function start() {
   const toggle = make("button", "dock-btn", { type: "button", onclick: () => press(control("stop").disabled ? "start" : "stop") });
   const skip = make("button", "dock-btn", { type: "button", title: "Skip to the next video", onclick: () => press("skip") });
   skip.setAttribute("aria-label", "Skip");
-  skip.append(icon("skip"));
+  const skipRing = make("span", "ring", { hidden: true });
+  skipRing.setAttribute("aria-hidden", "true");
+  skip.append(icon("skip"), skipRing);
   /** Errors show under the controls on Overview, so go there when there is one. */
   function press(name) {
     control(name).click();
@@ -318,15 +320,20 @@ function start() {
   let shown = "";
   let lastToggle = "";
   addEventListener("fs:status", (e) => {
-    const { status, channelId } = e.detail;
+    const { status, channelId, change } = e.detail;
     state = status.state;
     if (channels.length) renderRail();
     const on = state !== "stopped";
     dock.className = `dock ${state}`;
-    dockState.textContent = $("#state-text").textContent;
-    dockTitle.textContent = status.nowPlaying?.title ?? (on ? "Starting" : "Not streaming");
+    dockState.textContent = change?.phase === "loading" ? "Loading" : change ? change.text.replace("Reaching viewers, about", "To viewers in") : $("#state-text").textContent;
+    dockState.title = change?.text ?? "";
+    const from = $("#skip-ring");
+    skipRing.hidden = from.hidden;
+    skipRing.className = from.className;
+    skipRing.style.cssText = from.style.cssText;
+    dockTitle.textContent = status.loading?.title ?? status.nowPlaying?.title ?? (on ? "Starting" : "Not streaming");
     dockFill.style.width = $("#now-progress").style.width;
-    skip.disabled = !on;
+    skip.disabled = !on || !!status.loading;
     skip.hidden = toggle.hidden = control("start").hidden; // viewers can only look
     if (lastToggle !== String(on)) {
       lastToggle = String(on);
