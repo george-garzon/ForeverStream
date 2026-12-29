@@ -1,53 +1,40 @@
-/** Made-up numbers for previewing the hosted account page. Points and totals have the shape of the server's /api/analytics report. */
-export type Range = "24h" | "7d" | "30d" | "90d";
-export type Metric = "onAirHours" | "avgViewers" | "peakViewers" | "chatMessages";
-export interface Point extends Record<Metric, number> { t: number }
+import { RANGES, type Metric, type Point, type Range, type Report, type Source, type Status, type Video } from "./hosted";
 
+/** Made-up channels for previewing the hosted dashboard. Buttons work, but only change this copy. */
 const HOUR = 3600_000;
-export const RANGES: { value: Range; label: string; hours: number; step: number }[] = [
-  { value: "24h", label: "24 hours", hours: 24, step: 1 },
-  { value: "7d", label: "7 days", hours: 168, step: 24 },
-  { value: "30d", label: "30 days", hours: 720, step: 24 },
-  { value: "90d", label: "90 days", hours: 2160, step: 24 },
-];
 
 /** A profile is one 24/7 channel on the server: its own videos, chat bot and analytics, sent to any number of platforms. */
-export interface Profile {
+interface Profile {
   id: string;
   name: string;
   platforms: { name: string; account: string }[];
-  now: { title: string; position: string; length: string; progress: number; next: string } | null;
-  storageGb: number;
   /** Size of the audience compared with the first profile. */
   scale: number;
   /** Days since it was stopped; 0 while it is on air. */
   stoppedDays: number;
   videos: string[];
 }
-export const PROFILES: Profile[] = [
+const PROFILES: Profile[] = [
   {
-    id: "night-owl", name: "Night Owl Reruns", storageGb: 380, scale: 1, stoppedDays: 0,
+    id: "night-owl", name: "Night Owl Reruns", scale: 1, stoppedDays: 0,
     platforms: [{ name: "Twitch", account: "nightowl_247" }, { name: "YouTube", account: "Night Owl 24/7" }, { name: "Kick", account: "nightowl247" }],
-    now: { title: "Speedrun night, part 2", position: "1:12:40", length: "3:08:11", progress: 39, next: "Community games, March" },
     videos: ["Speedrun night, part 2", "Community games, March", "Building a cozy base", "Late night ranked", "Boss rush with chat"],
   },
   {
-    id: "speedruns", name: "Speedrun Archive", storageGb: 190, scale: 0.55, stoppedDays: 0,
+    id: "speedruns", name: "Speedrun Archive", scale: 0.55, stoppedDays: 0,
     platforms: [{ name: "Twitch", account: "nightowl_runs" }, { name: "YouTube", account: "Night Owl Speedruns" }],
-    now: { title: "Any% record attempts", position: "0:41:05", length: "2:15:30", progress: 30, next: "Glitchless run, first try" },
     videos: ["Any% record attempts", "Glitchless run, first try", "100% marathon", "Route practice", "Race night"],
   },
   {
-    id: "music", name: "Music Nights", storageGb: 70, scale: 0.35, stoppedDays: 2,
+    id: "music", name: "Music Nights", scale: 0.35, stoppedDays: 2,
     platforms: [{ name: "Twitch", account: "nightowl_music" }, { name: "YouTube", account: "Night Owl Music" }],
-    now: null,
     videos: ["Lo-fi building stream", "Piano requests", "Synth jam", "Vinyl evening", "Songwriting with chat"],
   },
 ];
-export const PLAN = { storageLimitGb: 1000, profileLimit: 5, quality: "1080p30" };
+const PLAN = { storageGb: 1000, channels: 5, quality: "1080p30" };
 const SHARE = [0.21, 0.17, 0.13, 0.1, 0.08];
 
-export function sampleReport(profile: Profile, range: Range, now: number) {
+function sampleReport(profile: Profile, range: Range, now: number): Report {
   const { hours, step } = RANGES.find((r) => r.value === range)!;
   const count = hours / step;
   const last = Math.floor(now / (step * HOUR)) * step * HOUR;
@@ -79,6 +66,69 @@ export function sampleReport(profile: Profile, range: Range, now: number) {
       viewerHours,
       chatMessages: sum("chatMessages"),
     },
+    hasViewerData: true,
     topItems: profile.videos.map((title, i) => ({ title, airHours: onAir * SHARE[i] })),
+  };
+}
+
+const VIEWERS = [1284, 37, 0];
+const missing = () => Promise.reject(new Error("Not found"));
+
+/** Answers like the website's API would, from memory. */
+export function sampleSource(): Source {
+  const channels = PROFILES.map((profile, n) => ({
+    profile,
+    on: profile.stoppedDays === 0,
+    at: 0,
+    startedAt: Date.now() - (n + 1) * 22 * 60_000,
+    queue: [] as string[],
+    videos: profile.videos.map((title, i): Video => ({
+      id: `${n}${i}`.padStart(12, "0"), title, durationSec: 5400 + i * 1730 + n * 900, date: new Date(Date.now() - (60 - i * 6) * 24 * HOUR).toISOString(), plays: 31 - i * 3, enabled: i !== 4, problem: false,
+    })),
+  }));
+  type Entry = (typeof channels)[number];
+  const find = (id: string) => channels.find((c) => c.profile.id === id);
+  const nextIndex = (c: Entry) => {
+    const queued = c.videos.findIndex((v) => v.id === c.queue[0]);
+    if (queued >= 0) return queued;
+    for (let i = 1; i <= c.videos.length; i++) if (c.videos[(c.at + i) % c.videos.length].enabled) return (c.at + i) % c.videos.length;
+    return c.at;
+  };
+  return {
+    account: async () => ({ plan: PLAN, channels: channels.map((c, i) => ({ id: c.profile.id, name: c.profile.name, state: c.on ? "on-air" as const : "stopped" as const, viewers: c.on ? VIEWERS[i] : null })) }),
+    status: async (id): Promise<Status> => {
+      const c = find(id);
+      if (!c) return missing();
+      const v = c.videos[c.at];
+      return {
+        state: c.on ? "on-air" : "stopped",
+        watchUrl: null,
+        now: c.on ? { id: v.id, title: v.title, isLive: false, positionSec: (Date.now() - c.startedAt) / 1000, durationSec: v.durationSec } : null,
+        next: c.videos[nextIndex(c)].title,
+        destinations: c.profile.platforms.map((p) => ({ name: p.account, platform: p.name.toLowerCase() })),
+      };
+    },
+    library: async (id) => {
+      const c = find(id);
+      return c ? { videos: c.videos.map((v) => ({ ...v })), queue: [...c.queue] } : missing();
+    },
+    report: async (id, range) => {
+      const c = find(id);
+      return c ? sampleReport(c.profile, range, Date.now()) : missing();
+    },
+    act: async (id, action, extra) => {
+      const c = find(id);
+      if (!c) return missing();
+      const v = c.videos.find((x) => x.id === extra?.video);
+      if (action === "stop") c.on = false;
+      else if (action === "start") Object.assign(c, { on: true, startedAt: Date.now() });
+      else if (action === "skip") {
+        const next = nextIndex(c);
+        if (c.videos[next].id === c.queue[0]) c.queue.shift();
+        Object.assign(c, { at: next, startedAt: Date.now() });
+      } else if (action === "play-next" && v) c.queue.push(v.id);
+      else if (action === "unqueue") c.queue.splice(extra?.index ?? 0, 1);
+      else if (v) v.enabled = action === "enable";
+    },
   };
 }

@@ -125,6 +125,12 @@ export function channelSummary(ch: Channel) {
   };
 }
 
+/** People watching the rerun channel now, from the last check on Twitch. Null when off air or not known. */
+export function viewersNow(ch: Pick<Channel, "streamer" | "community">): number | null {
+  const { rerun } = ch.community;
+  return ch.streamer.state === "on-air" && rerun?.live ? rerun.viewers : null;
+}
+
 export function publicStatus(ch: Channel) {
   const { streamer, playlist, community, settings } = ch;
   const s = settings.settings;
@@ -278,7 +284,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
 
   // ---------- Channels ----------
   if (p === "/api/channels") {
-    if (method === "GET") return send(res, 200, { channels: channels.channels.map(channelSummary) });
+    if (method === "GET") return send(res, 200, { channels: channels.channels.map((ch) => ({ ...channelSummary(ch), viewers: viewersNow(ch) })) });
     if (method === "POST") {
       need("owner");
       const body = await readJson(req);

@@ -47,6 +47,23 @@ npm run build -w @foreverstream/extension
 # chrome://extensions > Developer mode > Load unpacked > apps/extension/dist/extension
 ```
 
+### Hosted customers
+
+A customer you host logs in on the website and runs their channel at `/account`: start, stop, skip, play next, turn videos on and off, and analytics. Stream keys and settings stay on their server. To connect a customer, add them to `hosts.json` in the website's `DATA_DIR`. No restart is needed.
+
+```json
+{
+  "customer@example.com": {
+    "url": "https://their-server.example.com",
+    "token": "that server's ADMIN_TOKEN",
+    "channels": ["short-name"],
+    "plan": { "storageGb": 500, "channels": 3, "quality": "1080p30" }
+  }
+}
+```
+
+`channels` and `plan` are optional. Set `channels` whenever customers share a server: without it, the customer can run every channel there. The file holds admin tokens, so keep it readable only by the website, and use `https` addresses.
+
 Full setup, settings and API reference: the self-host page of the website (`apps/web/app/self-host/page.tsx`).
 
 ## Use it responsibly

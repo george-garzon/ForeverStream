@@ -226,3 +226,13 @@ test("stream loop: plays, skips and survives two restarts at once", { skip: !has
     srv.child.kill();
   }
 });
+
+test("viewer count shows only while on air with a fresh Twitch count", async () => {
+  const { viewersNow } = await import("../dist/http.js");
+  const at = (state, rerun) => viewersNow({ streamer: { state }, community: { rerun } });
+  assert.equal(at("on-air", { live: true, viewers: 128 }), 128);
+  assert.equal(at("on-air", { live: true, viewers: 0 }), 0);
+  assert.equal(at("on-air", { live: false, viewers: 0 }), null);
+  assert.equal(at("on-air", null), null);
+  assert.equal(at("stopped", { live: true, viewers: 128 }), null);
+});

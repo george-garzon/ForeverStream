@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 
 /**
  * Website accounts, for the hosted plan. They are separate from the dashboard accounts on a
- * ForeverStream server and give no access to one.
+ * ForeverStream server. Only an account listed in hosts.json can reach a server, through hosting.ts.
  */
 export interface Account {
   id: string;
