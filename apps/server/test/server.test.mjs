@@ -256,7 +256,7 @@ test("folders: a recording in progress waits until it stops growing", async () =
 
 test("time asleep doesn't move the place in a video, and waking up reconnects", () => {
   let saved = null;
-  const s = new Streamer({}, {}, { savePosition: (id, pos) => (saved = pos) }, () => ({ output: { restartAfterHours: 47 } }));
+  const s = new Streamer({}, {}, { savePosition: (id, pos) => (saved = pos), peek: () => null }, () => ({ output: { restartAfterHours: 47 } }));
   const realNow = Date.now;
   const start = realNow();
   const reasons = [];

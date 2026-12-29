@@ -160,6 +160,7 @@ export function publicStatus(ch: Channel) {
     vote: community.vote,
     main: community.main ? { ...community.main, url: community.mainUrl, channel: s.twitch.mainChannel } : null,
     destinations: streamer.destinationHealth(),
+    youtubeProblem: streamer.youtubeProblem,
     serverTime: new Date().toISOString(),
   };
 }

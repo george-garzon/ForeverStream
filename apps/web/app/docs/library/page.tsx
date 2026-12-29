@@ -19,7 +19,7 @@ export default function Page() {
                 <tbody>
                   <tr><td>Files</td><td>Copy videos into <C>media/&lt;channel&gt;</C> and press <em>Scan media folder</em>. Subfolders work too.</td><td>Recordings you already have</td></tr>
                   <tr><td>Download</td><td>Paste a YouTube or Twitch video link. The file is saved in the channel&apos;s <C>imports</C> folder at up to 1080p.</td><td>A single past broadcast</td></tr>
-                  <tr><td>Stream from the link</td><td>Paste a direct link to a video file or HLS address. Nothing is saved on your server.</td><td>Files you host elsewhere</td></tr>
+                  <tr><td>Stream without saving</td><td>Paste a YouTube video link, or a direct link to a video file or HLS address. Nothing is saved on your server.</td><td>YouTube videos, and files you host elsewhere</td></tr>
                   <tr><td>Automatic sources</td><td>Set up a source once and new videos keep arriving.</td><td>A growing archive</td></tr>
                 </tbody>
               </table>
@@ -92,8 +92,19 @@ export default function Page() {
                 Each check looks at the newest 20 videos unless you change that number. Raise it once to fetch an older archive. Videos already
                 downloaded aren&apos;t fetched again, and nothing is deleted from your server when it disappears from the source.
               </p>
+              <h3 id="stream-youtube">Stream a YouTube playlist without downloading</h3>
               <p>
-                Downloading from YouTube or Twitch may go against their terms, even for your own channel. Read{" "}
+                For a YouTube playlist or channel, set <em>Videos</em> to <em>Stream from YouTube</em>. The videos are listed in the library and
+                play straight from YouTube, so they take no disk space. A playlist has to be public or unlisted. Videos leave the
+                library when they leave the playlist.
+              </p>
+              <p>
+                Keep at least one saved video in the library as well. If YouTube can&apos;t be reached, or refuses your server, ForeverStream
+                plays a saved one and then goes back to where it was. Without one, the stream stops until YouTube works again. YouTube
+                often refuses servers at hosting companies, so this works best from a home connection.
+              </p>
+              <p>
+                Downloading or restreaming from YouTube or Twitch may go against their terms, even for your own channel. Read{" "}
                 <a href="/self-host#sources">the setup steps and the note on platform terms</a> before you turn it on.
               </p>
             </>
