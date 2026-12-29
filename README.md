@@ -16,6 +16,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 - Plays a library of your videos (media folder, direct links, or YouTube and Twitch imports via yt-dlp) in order, newest first, shuffle or smart shuffle, forever.
 - Sends one encode to several RTMP destinations at once (Twitch, YouTube, Kick, any RTMP server) without dropping the connection between videos.
 - Starts a new broadcast before Twitch's 48-hour limit and resumes the same video. Retries on failures and resumes after a server restart.
+- On air: relay your live stream when you're on and go back to the loop after, schedule blocks that play one folder at set times, and FFmpeg overlays (now playing, countdown to your next live stream, a sponsor image).
 - Optional stinger clip between videos, a rerun label in the stream title, and title updates per video on Twitch.
 - Twitch chat bot (`!now`, `!next`, `!live`, `!vote`, `!skip` for mods), chat voting on the next video, and go-live alerts in chat and Discord when your main channel starts.
 - Automatic sources: pull new videos from your Twitch or YouTube past broadcasts, a YouTube playlist, an S3 folder, or Google Drive and Dropbox through rclone. Pick what plays with filters (date range, source, length, never played) and turn whole filtered sets on or off.

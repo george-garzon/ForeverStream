@@ -7,6 +7,7 @@ import { Community } from "./community.js";
 import { SettingsStore, type Env } from "./config.js";
 import { Library } from "./library.js";
 import { logger } from "./log.js";
+import { OnAir } from "./onair.js";
 import { Playlist } from "./playlist.js";
 import { SourceSync } from "./sources.js";
 import { Streamer } from "./streamer.js";
@@ -30,6 +31,7 @@ export class Channel {
   streamer: Streamer;
   analytics: Analytics;
   community: Community;
+  onair: OnAir;
   vod: VodManager;
   sources: SourceSync;
   dataDir: string;
@@ -59,11 +61,12 @@ export class Channel {
       const outputChanged = JSON.stringify({ ...next.output, restartAfterHours: 0 }) !== JSON.stringify({ ...prev.output, restartAfterHours: 0 });
       if ((destsChanged || outputChanged) && this.streamer.state !== "stopped") void this.streamer.restart("output settings changed", 2);
     });
-    this.streamer.on("item", (now: { isStinger: boolean }) => !now.isStinger && this.analytics.count("plays"));
+    this.streamer.on("item", (now: { isStinger: boolean; isLive?: boolean }) => !now.isStinger && !now.isLive && this.analytics.count("plays"));
     if (clipper.configured) {
       this.community.onClip = async (user) => {
         const now = this.streamer.now;
         if (!now) return;
+        if (now.isLive) throw new Error("Clips of the live relay aren't supported yet");
         const { status, data } = await clipper.json("POST", `/channels/${meta.id}/marker`, {
           itemId: now.item.id, title: now.item.title, path: this.library.inputFor(now.item),
           t: Math.floor(this.streamer.positionSec), reason: `!clip from ${user}`,
@@ -73,10 +76,13 @@ export class Channel {
     }
     this.streamer.on("restart", () => this.analytics.count("restarts"));
     this.streamer.on("failure", () => this.analytics.count("errors"));
+    this.onair = new OnAir(chEnv, this.dataDir, this.mediaDir, this.library, this.playlist, this.streamer, this.vod, () => this.settings.settings, `onair:${tag}`);
   }
 
   async init(): Promise<void> {
     await this.library.scan();
+    // Before the recorder starts, so it knows whether to send a copy to the live relay.
+    this.onair.start();
     this.community.configure();
     this.vod.start();
     this.sources.start();
@@ -88,12 +94,13 @@ export class Channel {
   tick(): void {
     if (this.streamer.state === "on-air") {
       const now = this.streamer.now;
-      this.analytics.onAir(10, now && !now.isStinger ? now.item.id : null);
+      this.analytics.onAir(10, now && !now.isStinger && !now.isLive ? now.item.id : null);
     }
   }
 
   shutdown(): void {
     this.streamer.stop();
+    this.onair.stop();
     this.vod.shutdown();
     this.sources.stop();
     this.analytics.close();

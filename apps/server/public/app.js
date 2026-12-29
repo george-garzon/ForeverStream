@@ -148,6 +148,7 @@ $$(".tabs button").forEach((b) =>
     if (b.dataset.tab === "library") loadLibrary();
     if (b.dataset.tab === "analytics") loadAnalytics();
     if (b.dataset.tab === "uploads") loadVods();
+    if (b.dataset.tab === "onair") loadOnAir();
     if (b.dataset.tab === "team") loadTeam();
     if (b.dataset.tab === "channels") loadChannels();
     if (b.dataset.tab === "clips") loadClips();
@@ -543,6 +544,106 @@ $("#test-discord").addEventListener("click", async () => {
   }
 });
 
+
+
+/* ---------- On air: live relay, schedule, overlays ---------- */
+let onair = null;
+let blocksDraft = [];
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const CORNER_TEXT = { "top-left": "Top left", "top-right": "Top right", "bottom-left": "Bottom left", "bottom-right": "Bottom right" };
+const ORDER_TEXT = { "": "Same as the channel", sequential: "Oldest to newest", newest: "Newest to oldest", shuffle: "Shuffle", "smart-shuffle": "Smart shuffle" };
+for (const sel of $$("[data-corner]")) sel.replaceChildren(...Object.entries(CORNER_TEXT).map(([v, t]) => el("option", { value: v }, t)));
+
+async function loadOnAir() {
+  onair = await api(ch("/api/onair"));
+  fillOnAir();
+}
+function fillOnAir() {
+  const s = onair.settings;
+  const img = $("#overlay-image");
+  img.replaceChildren(el("option", { value: "" }, onair.images.length ? "Pick an image" : "No images yet"), ...onair.images.map((f) => el("option", { value: f }, f)));
+  for (const input of $$("#onair-form [name]")) {
+    const v = getPath(s, input.name);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = v ?? "";
+  }
+  $("#countdown-times").value = s.overlays.countdown.times.join(", ");
+  $("#onair-live-state").textContent = onair.live
+    ? "You're live: the channel is playing your live stream now."
+    : s.live.enabled && s.live.source === "obs" && !onair.recorderOn
+      ? "Turn on recording on the Uploads tab, so the server can receive your stream from OBS."
+      : "";
+  $("#onair-block-now").textContent = onair.block ? `On now: ${onair.block.name}.` : s.schedule.enabled ? "No block is on right now." : "";
+  $("#onair-schedule-hint").textContent = `During a block, only videos from its folder play. Outside every block, the whole library plays. Times are in the server's time zone (${onair.timeZone}).`;
+  const notes = ["Drawn on the video as it plays. Changes show from the next video."];
+  if (onair.copyMode) notes.push("Overlays need a Quality other than \"Send files as they are\" in Settings.");
+  if (!onair.fontFound) notes.push("No font was found for text overlays. Set OVERLAY_FONT to a .ttf file.");
+  $("#onair-overlay-hint").textContent = notes.join(" ");
+  blocksDraft = structuredClone(s.schedule.blocks);
+  renderBlocks();
+}
+function renderBlocks() {
+  const list = $("#block-list");
+  list.replaceChildren();
+  if (!blocksDraft.length) list.append(el("p", { class: "muted" }, "No blocks yet."));
+  blocksDraft.forEach((b, i) => {
+    const input = (label, key, props = {}) => {
+      const inp = el("input", props);
+      if (props.type === "checkbox") inp.checked = !!b[key];
+      else inp.value = b[key] ?? "";
+      inp.addEventListener("input", () => (b[key] = props.type === "checkbox" ? inp.checked : inp.value));
+      inp.addEventListener("change", () => (b[key] = props.type === "checkbox" ? inp.checked : inp.value));
+      return props.type === "checkbox" ? el("label", { class: "check" }, inp, " ", label) : el("label", {}, label, " ", inp);
+    };
+    const order = el("select", {}, ...Object.entries(ORDER_TEXT).map(([v, t]) => el("option", { value: v }, t)));
+    order.value = b.order || "";
+    order.addEventListener("change", () => (b.order = order.value));
+    const days = el("div", { class: "row gap wrap-row" }, ...DAY_NAMES.map((d, n) => {
+      const box = el("input", { type: "checkbox" });
+      box.checked = b.days.includes(n);
+      box.addEventListener("change", () => {
+        b.days = box.checked ? [...new Set([...b.days, n])].sort() : b.days.filter((x) => x !== n);
+      });
+      return el("label", { class: "check" }, box, " ", d);
+    }));
+    list.append(el("div", { class: "block-card" },
+      el("div", { class: "row between wrap-row" },
+        el("strong", {}, b.name || "Block"),
+        el("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => { blocksDraft.splice(i, 1); renderBlocks(); } }, "Remove"),
+      ),
+      days,
+      el("div", { class: "fields" },
+        input("Name", "name"),
+        input("Starts", "start", { type: "time" }),
+        input("Ends", "end", { type: "time" }),
+        input("Folder", "folder", { placeholder: "highlights" }),
+        el("label", {}, "Order ", order),
+        input("Switch right at the start time, mid-video", "cutIn", { type: "checkbox" }),
+      ),
+    ));
+  });
+}
+$("#add-block").addEventListener("click", () => {
+  blocksDraft.push({ id: "", name: "Evening highlights", days: [0, 1, 2, 3, 4, 5, 6], start: "18:00", end: "23:00", folder: "", order: "", cutIn: false });
+  renderBlocks();
+});
+$("#onair-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = structuredClone(onair.settings);
+  for (const input of $$("#onair-form [name]")) {
+    setPath(patch, input.name, input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value);
+  }
+  patch.overlays.countdown.times = $("#countdown-times").value.split(",").map((t) => t.trim()).filter(Boolean);
+  patch.schedule.blocks = blocksDraft;
+  try {
+    onair = await api(ch("/api/onair"), { method: "PUT", body: patch });
+    fillOnAir();
+    $("#onair-saved").textContent = "Saved.";
+  } catch (err) {
+    $("#onair-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#onair-saved").textContent = ""), 4000);
+});
 
 /* ---------- VOD uploads ---------- */
 let vods = null;

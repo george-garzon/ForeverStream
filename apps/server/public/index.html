@@ -47,6 +47,7 @@
         <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
         <button role="tab" data-tab="library">Library</button>
         <button role="tab" data-tab="destinations" data-min-role="editor">Destinations</button>
+        <button role="tab" data-tab="onair" data-min-role="editor">On air</button>
         <button role="tab" data-tab="uploads">Uploads</button>
         <button role="tab" data-tab="analytics">Analytics</button>
         <button role="tab" data-tab="clips">Clips</button>
@@ -286,6 +287,67 @@
           <div class="row gap sticky-save">
             <button class="btn btn-primary" type="submit">Save settings</button>
             <span class="muted small" id="settings-saved" role="status"></span>
+          </div>
+        </form>
+      </section>
+
+      <!-- On air: live relay, schedule, overlays -->
+      <section data-panel="onair" hidden>
+        <form id="onair-form" class="stack">
+          <div class="card">
+            <h2>Live relay</h2>
+            <p class="muted small">When you go live, this channel plays your live stream instead of the loop, then picks the loop up where it left off when you stop.</p>
+            <p class="small" id="onair-live-state" role="status"></p>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="live.enabled" /> Play my live stream when I'm live</label>
+              <label>Where it comes from
+                <select name="live.source">
+                  <option value="obs">The stream I send to the Uploads tab (OBS, best quality)</option>
+                  <option value="link">My live channel's page (read with yt-dlp)</option>
+                </select>
+              </label>
+              <label>Live channel link <input name="live.link" type="url" placeholder="https://www.twitch.tv/yourname" /><span class="hint">Only for "My live channel's page". Checked every so often, so the switch can take a minute.</span></label>
+              <label>Check every (seconds) <input name="live.checkSec" type="number" min="20" max="900" /></label>
+              <label>Title while live <input name="live.title" /></label>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Schedule</h2>
+            <p class="muted small" id="onair-schedule-hint">During a block, only videos from its folder play. Outside every block, the whole library plays.</p>
+            <label class="check"><input type="checkbox" name="schedule.enabled" /> Use the schedule</label>
+            <p class="small" id="onair-block-now" role="status"></p>
+            <div id="block-list" class="stack"></div>
+            <div><button class="btn" type="button" id="add-block">Add a block</button></div>
+          </div>
+          <div class="card">
+            <h2>Overlays</h2>
+            <p class="muted small" id="onair-overlay-hint">Drawn on the video as it plays. Changes show from the next video.</p>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="overlays.nowPlaying.enabled" /> Show what's playing</label>
+              <label>Text <input name="overlays.nowPlaying.text" /><span class="hint">{title} and {date}</span></label>
+              <label>Corner <select name="overlays.nowPlaying.corner" data-corner></select></label>
+              <label>Size <input name="overlays.nowPlaying.size" type="number" min="12" max="120" /></label>
+            </div>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="overlays.countdown.enabled" /> Count down to my next live stream</label>
+              <label>Text <input name="overlays.countdown.text" /><span class="hint">{countdown}</span></label>
+              <label>When I go live <input id="countdown-times" placeholder="Mon 19:00, Thu 19:00" /><span class="hint">Weekly days and times, or a date like 2027-01-05 19:00, separated by commas</span></label>
+              <label>Show it when it's this close (hours) <input name="overlays.countdown.withinHours" type="number" min="1" max="336" /></label>
+              <label>Corner <select name="overlays.countdown.corner" data-corner></select></label>
+              <label>Size <input name="overlays.countdown.size" type="number" min="12" max="120" /></label>
+            </div>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="overlays.image.enabled" /> Show an image, such as a sponsor</label>
+              <label>Image <select name="overlays.image.file" id="overlay-image"></select><span class="hint" id="overlay-image-hint">PNG, JPG or WebP files in this channel's overlays folder</span></label>
+              <label>Corner <select name="overlays.image.corner" data-corner></select></label>
+              <label>Width (% of the screen) <input name="overlays.image.widthPct" type="number" min="5" max="60" /></label>
+              <label>Show it every (minutes) <input name="overlays.image.everyMin" type="number" min="1" max="240" step="0.5" /></label>
+              <label>For (seconds) <input name="overlays.image.forSec" type="number" min="3" max="600" /></label>
+            </div>
+          </div>
+          <div class="row gap sticky-save">
+            <button class="btn btn-primary" type="submit">Save</button>
+            <span class="muted small" id="onair-saved" role="status"></span>
           </div>
         </form>
       </section>

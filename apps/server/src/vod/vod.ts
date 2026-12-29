@@ -106,6 +106,7 @@ export class VodManager {
   private inboxTimer: NodeJS.Timeout | null = null;
   private inboxSeen = new Map<string, number>();
   private lastWarning = "";
+  private feedPort: number | null = null;
 
   constructor(
     private env: Env,
@@ -207,6 +208,20 @@ export class VodManager {
     return s;
   }
 
+  /**
+   * A local UDP port that gets a copy of what OBS sends, for the live relay on the 24/7 channel.
+   * Changing it restarts the listener when nothing is recording.
+   */
+  get liveFeed(): number | null {
+    return this.feedPort;
+  }
+
+  set liveFeed(port: number | null) {
+    if (port === this.feedPort) return;
+    this.feedPort = port;
+    if (!this.stopped && !this.live) this.listener?.kill("SIGINT");
+  }
+
   /** ffmpeg prints input and output URLs in its errors; keep the passphrase and stream keys out of the log. */
   redact(text: string): string {
     let out = text;
@@ -295,7 +310,10 @@ export class VodManager {
     const srt = `srt://0.0.0.0:${s.ingest.port}?mode=listener&passphrase=${encodeURIComponent(s.ingest.passphrase)}&pbkeylen=32&latency=${s.ingest.latencyMs * 1000}`;
     const relays = s.relay.filter((d) => d.enabled && d.url);
     const esc = (v: string) => v.replace(/[\\|[\]]/g, (c) => "\\" + c);
-    const tee = [`[f=mpegts]${esc(file)}`, ...relays.map((d) => `[f=flv:onfail=ignore:flvflags=no_duration_filesize:bsfs/a=aac_adtstoasc]${esc(destinationTarget(d))}`)].join("|");
+    const outputs = [`[f=mpegts]${esc(file)}`, ...relays.map((d) => `[f=flv:onfail=ignore:flvflags=no_duration_filesize:bsfs/a=aac_adtstoasc]${esc(destinationTarget(d))}`)];
+    // A copy for the live relay. UDP on localhost never blocks the recording if nothing reads it.
+    if (this.feedPort) outputs.push(`[f=mpegts:onfail=ignore]udp://127.0.0.1:${this.feedPort}?pkt_size=1316`);
+    const tee = outputs.join("|");
     const args = ["-hide_banner", "-loglevel", "warning", "-nostdin", "-i", srt, "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
       "-tag:v", "7", "-tag:a", "10", "-f", "tee", tee];
     const child = spawn(this.env.ffmpeg, args, { stdio: ["ignore", "ignore", "pipe"] });

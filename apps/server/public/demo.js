@@ -184,6 +184,25 @@
       ] });
     }
     if (p === "/api/settings") return json(settings);
+    if (p === "/api/onair") {
+      if (method !== "GET") return json({ error: "Saving is off in the demo." }, 400);
+      return json({
+        live: false, fontFound: true, copyMode: false, recorderOn: true, timeZone: "America/New_York", images: ["sponsor.png"],
+        block: { id: "b1", name: "Evening highlights", days: [1, 2, 3, 4, 5], start: "18:00", end: "23:00", folder: "highlights", order: "shuffle", cutIn: false },
+        settings: {
+          live: { enabled: true, source: "obs", link: "", checkSec: 60, title: "🔴 LIVE now" },
+          schedule: { enabled: true, blocks: [
+            { id: "b1", name: "Evening highlights", days: [1, 2, 3, 4, 5], start: "18:00", end: "23:00", folder: "highlights", order: "shuffle", cutIn: false },
+            { id: "b2", name: "Overnight full streams", days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00", folder: "", order: "smart-shuffle", cutIn: true },
+          ] },
+          overlays: {
+            nowPlaying: { enabled: true, text: "{title} · {date}", corner: "bottom-left", size: 34 },
+            countdown: { enabled: true, text: "Live in {countdown}", times: ["Mon 19:00", "Thu 19:00"], withinHours: 24, corner: "top-right", size: 34 },
+            image: { enabled: false, file: "sponsor.png", corner: "top-left", widthPct: 18, everyMin: 10, forSec: 20 },
+          },
+        },
+      });
+    }
     if (p === "/api/library") return json({ items, queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));
     if (p === "/api/monetization") return json(monetization());

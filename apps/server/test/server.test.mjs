@@ -159,6 +159,9 @@ test("every route checks roles, cookie requests need the header, and status leak
     const cases = [
       ["GET", `/api/channels/${ch}/library`, V, 200],
       ["GET", `/api/channels/${ch}/analytics?range=7d`, V, 200],
+      ["GET", `/api/channels/${ch}/onair`, V, 403],
+      ["PUT", `/api/channels/${ch}/onair`, V, 403],
+      ["GET", `/api/channels/${ch}/onair`, E, 200],
       ["GET", `/api/channels/${ch}/settings`, V, 403],
       ["PUT", `/api/channels/${ch}/settings`, V, 403],
       ["POST", `/api/channels/${ch}/control/skip`, V, 403],
