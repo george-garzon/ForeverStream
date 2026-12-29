@@ -125,6 +125,12 @@ export function channelSummary(ch: Channel) {
   };
 }
 
+/** People watching the rerun channel now, from the last check on Twitch. Null when off air or not known. */
+export function viewersNow(ch: Pick<Channel, "streamer" | "community">): number | null {
+  const { rerun } = ch.community;
+  return ch.streamer.state === "on-air" && rerun?.live ? rerun.viewers : null;
+}
+
 export function publicStatus(ch: Channel) {
   const { streamer, playlist, community, settings } = ch;
   const s = settings.settings;
@@ -278,7 +284,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
 
   // ---------- Channels ----------
   if (p === "/api/channels") {
-    if (method === "GET") return send(res, 200, { channels: channels.channels.map(channelSummary) });
+    if (method === "GET") return send(res, 200, { channels: channels.channels.map((ch) => ({ ...channelSummary(ch), viewers: viewersNow(ch) })) });
     if (method === "POST") {
       need("owner");
       const body = await readJson(req);
@@ -422,6 +428,14 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     } catch (err) {
       throw new HttpError(400, (err as Error).message);
     }
+  }
+  const thumbMatch = /^\/api\/library\/([a-f0-9]{12})\/thumb$/.exec(p);
+  if (thumbMatch && method === "GET" && library.allowFolders) {
+    const file = await library.thumb(thumbMatch[1]);
+    if (!file) throw new HttpError(404, "Not found");
+    res.writeHead(200, { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=86400" });
+    createReadStream(file).pipe(res);
+    return;
   }
   const itemMatch = /^\/api\/library\/([a-f0-9]{12})$/.exec(p);
   if (itemMatch) {

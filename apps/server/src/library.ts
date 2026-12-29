@@ -102,6 +102,8 @@ export class Library {
   private unreadable = new Map<string, string>();
   private lastScan: Promise<unknown> = Promise.resolve();
   private pendingScans = 0;
+  private lastThumb: Promise<unknown> = Promise.resolve();
+  private noThumb = new Set<string>();
   private file: string;
   private foldersFile: string;
 
@@ -407,6 +409,39 @@ export class Library {
       }
     });
     return job;
+  }
+
+  /** A still from the video for the desktop app's library grid, made once and kept. Null when there isn't one. */
+  thumb(id: string): Promise<string | null> {
+    // One at a time: a big library must not take the CPU from the stream.
+    const result = this.lastThumb.then(() => this.makeThumb(id));
+    this.lastThumb = result.catch(() => undefined);
+    return result;
+  }
+
+  private async makeThumb(id: string): Promise<string | null> {
+    const item = this.get(id);
+    if (!item || item.source.type !== "file" || item.error) return null;
+    const dir = path.join(this.env.dataDir, "thumbs");
+    const name = `${id}-${item.sizeBytes ?? 0}.jpg`;
+    const file = path.join(dir, name);
+    if (existsSync(file)) return file;
+    if (this.noThumb.has(name)) return null;
+    mkdirSync(dir, { recursive: true });
+    const tmp = path.join(dir, `${id}.tmp.jpg`);
+    const res = await run(this.env.ffmpeg, [
+      "-v", "error", "-y",
+      // Past the "starting soon" screen most streams open with.
+      "-ss", String(Math.floor(item.durationSec * 0.2)), "-i", this.inputFor(item),
+      "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4", "-threads", "1",
+      tmp,
+    ], 30_000);
+    if (res.code !== 0 || !existsSync(tmp)) {
+      this.noThumb.add(name);
+      return null;
+    }
+    renameSync(tmp, file);
+    return file;
   }
 
   inputFor(item: LibraryItem): string {

@@ -3,7 +3,7 @@
   "productName": "ForeverStream",
   "version": "0.1.0",
   "private": true,
-  "description": "ForeverStream for Windows: streams recordings straight from your PC.",
+  "description": "ForeverStream for your computer: streams recordings straight from your drive.",
   "author": "ForeverStream",
   "type": "module",
   "main": "src/main.mjs",
@@ -11,7 +11,8 @@
     "ffmpeg": "node scripts/fetch-ffmpeg.mjs",
     "stage": "npm run build -w @foreverstream/server --prefix ../.. && node scripts/stage-server.mjs",
     "start": "npm run ffmpeg && npm run stage && electron .",
-    "dist": "npm run ffmpeg && npm run stage && electron-builder --win --x64 --publish never"
+    "dist": "npm run ffmpeg && npm run stage && electron-builder --win --x64 --publish never",
+    "dist:mac": "npm run ffmpeg && npm run stage && electron-builder --mac --arm64 --publish never"
   },
   "devDependencies": {
     "electron": "45.8.2",
@@ -23,10 +24,12 @@
     "files": ["src/**", "assets/**"],
     "extraResources": [
       { "from": "staged/server", "to": "server", "filter": ["**/*"] },
+      { "from": "staged/server/node_modules", "to": "server/node_modules", "filter": ["**/*"] },
       { "from": "vendor/ffmpeg", "to": "ffmpeg", "filter": ["**/*"] }
     ],
     "directories": { "output": "dist", "buildResources": "assets" },
     "win": { "target": "nsis", "icon": "assets/icon.png" },
+    "mac": { "target": "dmg", "icon": "assets/icon-mac.png", "category": "public.app-category.video", "identity": "-", "hardenedRuntime": false, "darkModeSupport": true, "artifactName": "ForeverStream-${version}-${arch}.${ext}" },
     "nsis": { "artifactName": "ForeverStream-Setup-${version}.${ext}" }
   }
 }

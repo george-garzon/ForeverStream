@@ -97,8 +97,8 @@
     let p = url.pathname.replace(/^.*?\/api\//, "/api/");
     const method = (init.method || "GET").toUpperCase();
     const demoChannels = [
-      { id: "c1", slug: "night-owl", name: "Night Owl Reruns", state: "on-air", onAir: true, nowPlaying: items[0].title, mainLive: false },
-      { id: "c2", slug: "speedrun-archive", name: "Speedrun Archive", state: "on-air", onAir: true, nowPlaying: "Any% world record attempts", mainLive: false },
+      { id: "c1", slug: "night-owl", name: "Night Owl Reruns", state: "on-air", onAir: true, nowPlaying: items[0].title, mainLive: false, viewers: 1284 },
+      { id: "c2", slug: "speedrun-archive", name: "Speedrun Archive", state: "on-air", onAir: true, nowPlaying: "Any% world record attempts", mainLive: false, viewers: 37 },
       { id: "c3", slug: "music-nights", name: "Music Nights", state: "stopped", onAir: false, nowPlaying: null, mainLive: false },
     ];
     if (p === "/api/channels" && method === "GET") return json({ channels: demoChannels });
@@ -108,7 +108,7 @@
     if (p === "/api/auth/verify") return json({ error: "This is a demo, so no code works here." }, 401);
     if (p === "/api/status") return json(status());
     if (signedOut) return json({ error: "Sign in first" }, 401);
-    if (p === "/api/me") return json({ via: "session", role: "owner", user: users[0], mailConfigured: true, sessions: [
+    if (p === "/api/me") return json({ desktop: new URLSearchParams(location.search).has("desktop"), via: "session", role: "owner", user: users[0], mailConfigured: true, sessions: [
       { id: "aaaaaaaaaaaaaaaa", createdAt: iso(3 * 86400_000), lastSeenAt: iso(60_000), userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Chrome", current: true },
       { id: "bbbbbbbbbbbbbbbb", createdAt: iso(12 * 86400_000), lastSeenAt: iso(30 * H), userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2) Safari", current: false },
     ] });

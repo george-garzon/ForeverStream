@@ -6,6 +6,7 @@
   <title>ForeverStream dashboard</title>
   <link rel="icon" href="/icon.svg" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/desktop.css" />
 </head>
 <body>
   <div id="login" class="login" hidden>
@@ -126,7 +127,7 @@
             <button class="btn" id="scan">Scan media folder</button>
           </div>
           <div id="folders" hidden>
-            <p class="kicker">Folders on this PC</p>
+            <p class="kicker">Folders on this computer</p>
             <ul class="sessions" id="folder-list"></ul>
             <div class="row gap wrap-row">
               <button class="btn btn-primary" id="add-folder">Add a folder</button>
@@ -466,6 +467,7 @@
     </div>
   </template>
 
+  <script src="/desktop.js" type="module"></script>
   <script src="/app.js" type="module"></script>
 </body>
 </html>

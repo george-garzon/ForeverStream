@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, powerSaveBlocker, session, shell, Tray } from "electron";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, powerSaveBlocker, session, shell, Tray } from "electron";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Server } from "./server.mjs";
 import { updateYtdlp } from "./ytdlp.mjs";
 
 const here = import.meta.dirname;
+const mac = process.platform === "darwin";
 const icon = (name) => path.join(here, "../assets", name);
 
 // Lets tests run next to an installed copy without touching its data.
@@ -25,6 +26,7 @@ const running = () => channels.filter((c) => c.state !== "stopped");
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on("second-instance", showWindow);
+  app.on("activate", showWindow); // Mac: the Dock icon
   app.on("window-all-closed", () => { /* keep streaming from the tray */ });
   app.on("before-quit", onQuit);
   app.whenReady().then(main).catch(fatal);
@@ -37,13 +39,14 @@ function fatal(err) {
 }
 
 async function main() {
-  Menu.setApplicationMenu(null);
+  // On a Mac the default menu is what makes copy, paste and Cmd+Q work.
+  if (!mac) Menu.setApplicationMenu(null);
   const userData = app.getPath("userData");
   const resources = app.isPackaged ? process.resourcesPath : path.join(here, "..");
   const dataDir = path.join(userData, "data");
   const mediaDir = testDir ? path.join(userData, "media") : path.join(app.getPath("videos"), "ForeverStream");
   mkdirSync(dataDir, { recursive: true });
-  const ytdlp = path.join(userData, "tools", "yt-dlp.exe");
+  const ytdlp = path.join(userData, "tools", mac ? "yt-dlp" : "yt-dlp.exe");
 
   server = new Server({
     entry: path.join(resources, app.isPackaged ? "server" : "staged/server", "dist/index.js"),
@@ -59,15 +62,29 @@ async function main() {
   });
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, done) => done(false));
 
+  const themeFile = path.join(userData, "theme");
+  const THEMES = ["system", "light", "dark"];
+  const savedTheme = existsSync(themeFile) ? readFileSync(themeFile, "utf8") : "";
+  if (THEMES.includes(savedTheme)) nativeTheme.themeSource = savedTheme;
+
+  const fromDashboard = (event) => server.base && event.senderFrame?.url.startsWith(server.base + "/");
+  ipcMain.handle("theme", (event, next) => {
+    if (fromDashboard(event) && THEMES.includes(next)) {
+      nativeTheme.themeSource = next;
+      writeFileSync(themeFile, next);
+    }
+    return nativeTheme.themeSource;
+  });
   ipcMain.handle("pick-folder", async (event) => {
-    if (!server.base || !event.senderFrame?.url.startsWith(server.base + "/")) return null;
+    if (!fromDashboard(event)) return null;
     const res = await dialog.showOpenDialog(win, { title: "Choose a folder with your recordings", buttonLabel: "Add folder", properties: ["openDirectory"] });
     return res.canceled ? null : res.filePaths[0];
   });
 
   await server.start();
-  tray = new Tray(nativeImage.createFromPath(icon("tray.png")));
-  tray.on("click", showWindow);
+  if (mac && !app.isPackaged) app.dock.setIcon(icon("icon-mac.png"));
+  tray = new Tray(nativeImage.createFromPath(icon(mac ? "tray-mac.png" : "tray.png")));
+  if (!mac) tray.on("click", showWindow); // on a Mac a click opens the menu
   await refresh();
   setInterval(() => void refresh(), 3000);
   if (!process.argv.includes("--hidden")) showWindow();
@@ -76,6 +93,16 @@ async function main() {
   void update();
   setInterval(update, 24 * 3600_000);
 }
+
+/** No title bar of its own: the dashboard draws up to the edge, around the system's window buttons. */
+const overlay = () => ({ color: "#00000000", symbolColor: nativeTheme.shouldUseDarkColors ? "#f3f4f6" : "#111111", height: 44 });
+function frame() {
+  if (mac) return { titleBarStyle: "hiddenInset", trafficLightPosition: { x: 12, y: 18 }, vibrancy: "sidebar", backgroundColor: "#00000000" };
+  return { titleBarStyle: "hidden", titleBarOverlay: overlay(), backgroundColor: nativeTheme.shouldUseDarkColors ? "#101217" : "#edf1f6" };
+}
+nativeTheme.on("updated", () => {
+  if (process.platform === "win32") win?.setTitleBarOverlay(overlay());
+});
 
 function showWindow() {
   if (!server?.base) return;
@@ -86,8 +113,8 @@ function showWindow() {
     return;
   }
   win = new BrowserWindow({
-    width: 1220, height: 820, minWidth: 720, minHeight: 520,
-    title: "ForeverStream", icon: icon("icon.png"), backgroundColor: "#f7f6f3",
+    width: 1220, height: 820, minWidth: 860, minHeight: 560,
+    title: "ForeverStream", icon: icon("icon.png"), ...frame(),
     webPreferences: { preload: path.join(here, "preload.cjs"), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -111,7 +138,7 @@ function explainTrayOnce() {
   const marker = path.join(app.getPath("userData"), "tray-explained");
   if (existsSync(marker)) return;
   writeFileSync(marker, "");
-  new Notification({ title: "ForeverStream is still running", body: "Find it in the tray, next to the clock. Right-click the icon to quit.", icon: icon("icon.png") }).show();
+  new Notification({ title: "ForeverStream is still running", body: mac ? "Find it in the menu bar. Click the icon to quit." : "Find it in the tray, next to the clock. Right-click the icon to quit.", icon: icon("icon.png") }).show();
 }
 
 /** Keep the tray and the PC's sleep setting in step with what is streaming. */
@@ -147,7 +174,7 @@ function buildMenu() {
     ...items,
     { type: "separator" },
     {
-      label: "Open when I sign in to Windows", type: "checkbox", enabled: app.isPackaged,
+      label: mac ? "Open when I sign in" : "Open when I sign in to Windows", type: "checkbox", enabled: app.isPackaged,
       checked: app.isPackaged && app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin,
       click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, args: ["--hidden"] }),
     },

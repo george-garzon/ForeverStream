@@ -60,6 +60,7 @@ export class Community {
     this.chat?.close();
     this.chat = null;
     this.helix = null;
+    this.rerun = null;
     if (this.poll) clearInterval(this.poll);
     this.poll = null;
     if (!t.enabled) return;
@@ -116,6 +117,7 @@ export class Community {
         this.rerun = await this.helix.liveStatus(s.twitch.rerunChannel);
         if (this.rerun.live) this.analytics.viewers(this.rerun.viewers);
       } catch (err) {
+        this.rerun = null; // an old count is worse than none
         this.log.warn(`Could not read viewer count: ${(err as Error).message}`);
       }
     }

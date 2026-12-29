@@ -33,13 +33,15 @@ The first build downloads a pinned ffmpeg (about 115 MB) and checks its hash. To
 
 - `src/main.mjs` owns the window, tray and sleep blocker. `src/server.mjs` runs `apps/server` in a background process that only accepts connections from this PC.
 - The window signs in with a token made fresh at every start. The page never sees it.
+- `apps/server/public/desktop.js` and `desktop.css` give the dashboard its desktop layout. Preview it in a browser at `/?demo&desktop`.
 - `src/ytdlp.mjs` downloads yt-dlp from its GitHub releases, checks the hash, and looks for updates daily.
 
 ## Not done yet
 
 - The installer isn't signed, so Windows SmartScreen warns about it.
 - The app doesn't update itself.
-- No Mac version, and no auto clips.
+- No auto clips.
+- The Mac app (`npm run dist:mac --prefix apps/desktop`, Apple silicon only) isn't signed with an Apple developer account, so other Macs warn about it.
 
 ## Licences
 

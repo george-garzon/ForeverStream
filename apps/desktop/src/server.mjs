@@ -41,6 +41,7 @@ export class Server {
     // Settings meant for a self-hosted server on the same PC don't apply here.
     for (const k of ["OWNER_EMAIL", "SMTP_URL", "MAIL_FROM", "COOKIE_SECURE", "CLIPPER_URL", "CLIPPER_TOKEN", "ALLOW_FILE_DESTINATIONS"]) delete env[k];
     const pathKey = Object.keys(env).find((k) => k.toLowerCase() === "path") ?? "Path";
+    const exe = process.platform === "win32" ? ".exe" : "";
     Object.assign(env, {
       FOREVERSTREAM_DESKTOP: "1",
       ADMIN_TOKEN: this.token,
@@ -48,12 +49,12 @@ export class Server {
       PORT: String((await portFree(PREFERRED_PORT)) ? PREFERRED_PORT : 0),
       DATA_DIR: this.dataDir,
       MEDIA_DIR: this.mediaDir,
-      FFMPEG_PATH: path.join(this.ffmpegDir, "ffmpeg.exe"),
-      FFPROBE_PATH: path.join(this.ffmpegDir, "ffprobe.exe"),
+      FFMPEG_PATH: path.join(this.ffmpegDir, `ffmpeg${exe}`),
+      FFPROBE_PATH: path.join(this.ffmpegDir, `ffprobe${exe}`),
       YTDLP_PATH: this.ytdlp,
       YTDLP_ELECTRON: app.getPath("exe"),
       // yt-dlp looks for ffmpeg here when it joins video and audio.
-      [pathKey]: `${this.ffmpegDir};${env[pathKey] ?? ""}`,
+      [pathKey]: `${this.ffmpegDir}${path.delimiter}${env[pathKey] ?? ""}`,
     });
     const child = utilityProcess.fork(this.entry, [], { env, cwd: this.dataDir, stdio: "pipe", serviceName: "ForeverStream server" });
     this.child = child;

@@ -305,6 +305,7 @@ test("every route checks roles, cookie requests need the header, and status leak
     assert.ok(!pub.includes("rtmp://"));
     // Folders elsewhere on the machine are for the desktop app only.
     assert.equal((await srv.call("POST", `/api/channels/${ch}/library/folders`, { ...T, body: { path: srv.root } })).status, 404);
+    assert.equal((await srv.call("GET", `/api/channels/${ch}/library/aaaaaaaaaaaa/thumb`, T)).status, 404);
     // A file path as a destination is refused.
     assert.equal((await srv.call("PUT", `/api/channels/${ch}/settings`, { ...E, body: { destinations: [{ url: "file:///tmp/x.flv" }] } })).status, 400);
   } finally {
@@ -339,4 +340,30 @@ test("stream loop: plays, skips and survives two restarts at once", { skip: !has
   } finally {
     srv.child.kill();
   }
+});
+
+test("thumbnails: made once from a video, and none for links or missing files", { skip: !hasFfmpeg }, async () => {
+  const dataDir = mkdtempSync(path.join(tmpdir(), "fs-thumb-"));
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=red:s=320x180:d=2", path.join(dataDir, "a.mp4")]);
+  const lib = new Library({ dataDir, mediaDir: dataDir, ffmpeg: "ffmpeg", desktop: true });
+  const base = { durationSec: 2, error: null };
+  lib.items = [
+    { ...base, id: "aaaaaaaaaaaa", source: { type: "file", path: "a.mp4" } },
+    { ...base, id: "bbbbbbbbbbbb", source: { type: "url", url: "https://example.com/a.mp4" } },
+    { ...base, id: "cccccccccccc", source: { type: "file", path: "gone.mp4" } },
+  ];
+  const [first, again, link, gone, unknown] = await Promise.all(["aaaaaaaaaaaa", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", "dddddddddddd"].map((id) => lib.thumb(id)));
+  assert.ok(existsSync(first));
+  assert.equal(again, first);
+  assert.deepEqual([link, gone, unknown], [null, null, null]);
+});
+
+test("viewer count shows only while on air with a fresh Twitch count", async () => {
+  const { viewersNow } = await load("http.js");
+  const at = (state, rerun) => viewersNow({ streamer: { state }, community: { rerun } });
+  assert.equal(at("on-air", { live: true, viewers: 128 }), 128);
+  assert.equal(at("on-air", { live: true, viewers: 0 }), 0);
+  assert.equal(at("on-air", { live: false, viewers: 0 }), null);
+  assert.equal(at("on-air", null), null);
+  assert.equal(at("stopped", { live: true, viewers: 128 }), null);
 });

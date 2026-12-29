@@ -12,6 +12,9 @@ let channelId = localStorage.getItem(CHANNEL_KEY) || "";
 let channels = [];
 /** Turn /api/x into /api/channels/<current channel>/x. */
 const ch = (p) => `/api/channels/${encodeURIComponent(channelId)}${p.slice(4)}`;
+/** Tell the desktop layout (desktop.js) what changed. Nothing listens in a browser. */
+const emit = (name, detail) => dispatchEvent(new CustomEvent(`fs:${name}`, { detail }));
+const device = /Mac/.test(navigator.platform) ? "Mac" : "PC";
 let settings = null;
 let library = { items: [], queue: [], jobs: [] };
 let status = null;
@@ -154,7 +157,7 @@ function applyRole() {
     // One person on their own PC: no accounts to manage, and auto clips needs a separate worker.
     for (const tab of ["team", "account", "clips"]) $(`[data-tab="${tab}"]`).hidden = true;
     $("#logout").hidden = true;
-    $("#whoami").textContent = "Streaming from this PC";
+    $("#whoami").textContent = `Streaming from this ${device}`;
     $("#folders").hidden = false;
     $("#scan").textContent = "Scan now";
     $("#library-help").textContent = "Videos play straight from your folders, and new recordings are added a minute or two after they finish. Removing a video never deletes the file. Scan now brings removed videos back.";
@@ -218,6 +221,7 @@ function renderStatus() {
   $('[data-control="skip"]').disabled = !running;
   $('[data-control="restart"]').disabled = !running;
   $('[data-control="stop"]').disabled = !running;
+  emit("status", { status, channelId });
 }
 
 $$("[data-control]").forEach((b) =>
@@ -264,7 +268,7 @@ function renderFolders() {
     ...library.folders.map((folder) => el("li", {},
       el("span", { class: "path" }, folder),
       el("button", { class: "btn btn-sm btn-danger", "aria-label": `Remove ${folder}`, onclick: async () => {
-        if (!confirm(`Remove this folder and its videos from the library?\n\n${folder}\n\nThe files stay on your PC.`)) return;
+        if (!confirm(`Remove this folder and its videos from the library?\n\n${folder}\n\nThe files stay on your ${device}.`)) return;
         await api(ch("/api/library/folders"), { method: "DELETE", body: { path: folder } });
         loadLibrary();
       } }, "Remove"),
@@ -294,6 +298,7 @@ function renderLibrary() {
       toggle.addEventListener("change", () => api(ch(`/api/library/${item.id}`), { method: "PATCH", body: { enabled: toggle.checked } }).then(loadLibrary));
       const title = el("td", {}, item.title, item.error ? el("span", { class: "err" }, item.error) : "");
       return el("tr", {},
+        me?.desktop ? el("td", { class: "thumb" }, el("img", { src: ch(`/api/library/${item.id}/thumb?v=${item.sizeBytes ?? 0}`), alt: "", loading: "lazy", onerror: (e) => e.target.remove() })) : "",
         el("td", {}, toggle),
         title,
         el("td", {}, fmt(item.durationSec)),
@@ -314,6 +319,7 @@ function renderLibrary() {
       );
     }),
   );
+  emit("library", library);
   $("#jobs").replaceChildren(...library.jobs.slice(0, 5).map((j) => el("li", {}, `${j.status === "running" ? "Downloading" : j.status === "done" ? "Done" : "Failed"}: ${j.url} · ${j.message}`)));
 }
 
@@ -382,6 +388,7 @@ $("#save-dest").addEventListener("click", async () => {
     settings = await api(ch("/api/settings"), { method: "PUT", body: { destinations: destDraft } });
     destDraft = structuredClone(settings.destinations);
     renderDestinations();
+    emit("destinations", settings.destinations);
     $("#dest-saved").textContent = "Saved.";
     setTimeout(() => ($("#dest-saved").textContent = ""), 3000);
   } catch (err) {
@@ -820,6 +827,7 @@ function renderChannelList() {
       el("span", { class: "muted small" }, c.onAir ? (c.nowPlaying || "On air") : c.state === "stopped" ? "Stopped" : "Reconnecting"),
     ))));
   if (can("owner")) renderChannelAdmin();
+  emit("channels", { channels, channelId });
 }
 
 async function switchChannel(id) {
@@ -837,6 +845,7 @@ async function loadChannelData() {
     destDraft = structuredClone(settings.destinations);
     fillSettings();
     renderDestinations();
+    emit("destinations", settings.destinations);
   }
   await Promise.all([loadStatus(), loadLibrary()]);
   const open = $(".tabs button[aria-selected=true]")?.dataset.tab;
@@ -870,7 +879,7 @@ $("#channel-form").addEventListener("submit", async (e) => {
   try {
     const created = await api("/api/channels", { method: "POST", body: { name: $("#channel-name").value } });
     $("#channel-name").value = "";
-    $("#channel-error").textContent = me.desktop ? "Created. Switch to it at the top, then add a folder in its Library tab." : `Created. Put its videos in the media folder under ${created.slug}/.`;
+    $("#channel-error").textContent = me.desktop ? "Created. Now add a folder in its Library tab." : `Created. Put its videos in the media folder under ${created.slug}/.`;
     await loadChannels();
     await switchChannel(created.id);
   } catch (err) {
@@ -888,7 +897,7 @@ async function boot() {
 }
 
 setInterval(() => { if (!$("#app").hidden && channelId) loadStatus(); }, 5000);
-setInterval(() => { if (!$("#app").hidden && channels.length > 1) loadChannels().catch(() => {}); }, 15000);
+setInterval(() => { if (!$("#app").hidden && (channels.length > 1 || me?.desktop)) loadChannels().catch(() => {}); }, 15000);
 setInterval(() => { if (!$("#app").hidden) renderStatus(); }, 1000);
 setInterval(() => { if (!$("#app").hidden && (library.scanning || library.jobs.some((j) => j.status === "running"))) loadLibrary(); }, 4000);
 // The desktop app adds new recordings by itself. Keep the open list current.
