@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import sqlite3
 import threading
 import time
 import uuid
 from contextlib import contextmanager
 
-from . import config
+from . import config, presets
 
 MASK = "••••••••"
 
@@ -57,8 +58,12 @@ def conn() -> sqlite3.Connection:
             CREATE INDEX IF NOT EXISTS clips_channel ON clips(channel, created);
             CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status, created);
         """)
-        # Jobs that were running when the clipper stopped start again.
+        # Scans and renders that were running when the clipper stopped start again. An upload that was cut off
+        # isn't retried by itself: it may have reached YouTube, so the clip goes back to approved with a note.
+        _conn.execute("UPDATE jobs SET status='failed', message='Stopped during upload' WHERE status='running' AND kind='post'")
         _conn.execute("UPDATE jobs SET status='queued' WHERE status='running'")
+        _conn.execute("UPDATE clips SET status='approved', error=? WHERE status='posting'",
+                      ("The clipper stopped during the upload. Check YouTube Studio before posting it again.",))
     return _conn
 
 
@@ -85,7 +90,8 @@ def _merge(base, patch):
     if isinstance(base, bool):
         return patch if isinstance(patch, bool) else base
     if isinstance(base, (int, float)):
-        return patch if isinstance(patch, (int, float)) and not isinstance(patch, bool) else base
+        ok = isinstance(patch, (int, float)) and not isinstance(patch, bool) and math.isfinite(patch)
+        return patch if ok else base
     if isinstance(base, (str, list)):
         return patch if isinstance(patch, type(base)) else base
     return patch
@@ -109,6 +115,7 @@ def redacted(s: dict) -> dict:
 
 
 def update_settings(channel: str, patch: dict) -> dict:
+    patch = patch if isinstance(patch, dict) else {}
     cur = get_settings(channel)
     yt = (patch or {}).get("youtube") or {}
     for k in SECRETS:
@@ -116,7 +123,7 @@ def update_settings(channel: str, patch: dict) -> dict:
             yt.pop(k)
     nxt = _merge(cur, patch or {})
     if isinstance(patch.get("overrides"), dict):
-        nxt["overrides"] = patch["overrides"]
+        nxt["overrides"] = _clean_overrides(patch["overrides"])
     layout = patch.get("layout") or {}
     if "webcam" in layout:
         nxt["layout"]["webcam"] = _box(layout["webcam"])
@@ -129,6 +136,29 @@ def update_settings(channel: str, patch: dict) -> dict:
         c.execute("INSERT INTO settings(channel, json) VALUES(?, ?) ON CONFLICT(channel) DO UPDATE SET json=excluded.json",
                   (channel, json.dumps(nxt)))
     return nxt
+
+
+def _finite(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _clean_overrides(o: dict) -> dict:
+    """Overrides are free-form, so keep only the preset keys, with values of the right kind."""
+    out: dict = {}
+    for k, v in o.items():
+        if k not in presets.TUNABLE:
+            continue
+        if k in ("keywords", "emotes"):
+            if isinstance(v, list):
+                out[k] = [str(x)[:40] for x in v if isinstance(x, str) and x.strip()][:50]
+        elif k == "weights":
+            if isinstance(v, dict):
+                out[k] = {wk: float(wv) for wk, wv in v.items() if wk in ("chat", "loud", "words") and _finite(wv)}
+        elif v is None and k == "loudLU":
+            out[k] = None
+        elif _finite(v):
+            out[k] = v
+    return out
 
 
 def _box(b):
