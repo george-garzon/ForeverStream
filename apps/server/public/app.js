@@ -231,6 +231,9 @@ function renderStatus() {
   chip.className = `chip ${status.state}`;
   $("#state-text").textContent = STATE_TEXT[status.state] || status.state;
   $("#restart-at").textContent = status.nextRestartAt ? `Next new broadcast ${new Date(status.nextRestartAt).toLocaleString()}` : "";
+  const down = (status.destinations || []).filter((d) => d.problem);
+  $("#stream-problem").textContent = down.length ? `${down.map((d) => `${d.name} ${d.problem}`).join(". ")}. Trying again.` : "";
+  $("#stream-problem").hidden = !down.length;
   const now = status.nowPlaying;
   const pos = now ? now.positionSec + (Date.now() - statusFetchedAt) / 1000 : 0;
   $("#now-title").textContent = now ? now.title : "Nothing yet";
@@ -310,8 +313,13 @@ function originOf(item) {
 }
 function filteredLibrary() {
   const text = $("#f-text").value.trim().toLowerCase();
-  const from = $("#f-from").value ? Date.parse($("#f-from").value) : null;
-  const to = $("#f-to").value ? Date.parse($("#f-to").value) + 86400_000 : null;
+  // Whole days in this computer's time zone, like the dates in the list.
+  const dayStart = (value, plus = 0) => {
+    const [y, m, d] = value.split("-").map(Number);
+    return new Date(y, m - 1, d + plus).getTime();
+  };
+  const from = $("#f-from").value ? dayStart($("#f-from").value) : null;
+  const to = $("#f-to").value ? dayStart($("#f-to").value, 1) : null;
   const origin = $("#f-origin").value;
   const state = $("#f-state").value;
   const [minLen, maxLen] = ($("#f-length").value || "-").split("-").map((v) => (v ? Number(v) * 60 : null));
@@ -766,6 +774,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
     settings = await api(ch("/api/settings"), { method: "PUT", body: patch });
     fillSettings();
     $("#settings-saved").textContent = "Saved.";
+    loadChannels().catch(() => {}); // the name may have changed
   } catch (err) {
     $("#settings-saved").textContent = err.message;
   }

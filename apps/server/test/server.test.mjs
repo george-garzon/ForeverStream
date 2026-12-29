@@ -12,7 +12,8 @@ const dist = path.join(here, "..", "dist");
 const load = (file) => import(pathToFileURL(path.join(dist, file)).href);
 const { mergeKnown, normalizeDestinations, SettingsStore, DEFAULT_SETTINGS } = await load("config.js");
 const { UserStore } = await load("users.js");
-const { redactKeys, Streamer } = await load("streamer.js");
+const { Streamer } = await load("streamer.js");
+const { redactKeys } = await load("link.js");
 const { Playlist } = await load("playlist.js");
 const { Library } = await load("library.js");
 const { docsUrl } = await load("http.js");
@@ -390,8 +391,12 @@ test("stream loop: plays, skips and survives two restarts at once", { skip: !has
     await new Promise((r) => setTimeout(r, 2500));
     await srv.call("POST", `/api/channels/${ch.id}/control/skip`, T);
     await Promise.all([srv.call("POST", `/api/channels/${ch.id}/control/restart`, T), srv.call("POST", `/api/channels/${ch.id}/control/restart`, T)]);
-    await new Promise((r) => setTimeout(r, 5000));
-    const st = (await srv.call("GET", `/api/channels/${ch.slug}/status`)).data;
+    // On air once the destination has really been receiving for a few seconds.
+    let st;
+    for (let i = 0; i < 40 && st?.state !== "on-air"; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      st = (await srv.call("GET", `/api/channels/${ch.slug}/status`)).data;
+    }
     assert.equal(st.state, "on-air");
     assert.equal((srv.logs().match(/Restarting broadcast/g) || []).length, 1, "the second restart is ignored");
     await srv.call("POST", `/api/channels/${ch.id}/control/stop`, T);
@@ -415,6 +420,198 @@ test("thumbnails: made once from a video, and none for links or missing files", 
   assert.ok(existsSync(first));
   assert.equal(again, first);
   assert.deepEqual([link, gone, unknown], [null, null, null]);
+});
+
+test("playlist: reopening the app carries on in the same rotation", () => {
+  const items = ["a", "b", "c", "d"].map((id, i) => ({ id, title: id, enabled: true, error: null, durationSec: 60, originalDate: new Date(2026, 0, i + 1).toISOString(), addedAt: "", lastPlayedAt: null }));
+  const lib = { items, get: (id) => items.find((x) => x.id === id), playable: () => items };
+  const dir = tmp("pl-reopen");
+  let order = "sequential";
+  const open = () => new Playlist(lib, dir, () => order, () => 0);
+  let pl = open();
+  for (const id of ["a", "b", "c"]) assert.equal(pl.next().id, id);
+  pl.savePosition("c", 30);
+  pl = open();
+  assert.equal(pl.peek().id, "d", "up next");
+  assert.equal(pl.next().id, "d", "not the first video again");
+
+  // From a version that didn't save what the rotation was for: go by the video that was playing.
+  const file = path.join(dir, "playlist.json");
+  const { builtFor, ...old } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...old, current: { id: "b", positionSec: 5 } }));
+  assert.equal(open().peek().id, "c");
+
+  order = "shuffle";
+  pl = open();
+  const first = pl.next().id;
+  const seen = [first];
+  for (let i = 0; i < 3; i++) seen.push((pl = open()).next().id);
+  assert.deepEqual([...seen].sort(), ["a", "b", "c", "d"], "a shuffle plays everything once, even across restarts");
+
+  // Reopened during a schedule block: the block's rotation carries on too.
+  order = "sequential";
+  const block = { key: "k", filter: () => true, order: null };
+  pl = open();
+  pl.setBlock(block);
+  pl.next();
+  pl.next();
+  pl = open();
+  pl.setBlock({ ...block });
+  assert.equal(pl.next().id, "c");
+});
+
+test("library: a video whose drive went away during playback comes back with the drive", async () => {
+  const f = folderLibrary();
+  f.video("a.mkv", 100);
+  const lib = f.open();
+  await lib.addFolder(f.recordings);
+  await lib.scan({ auto: true });
+  const item = lib.items[0];
+  lib.markError(item.id, "Error opening input files: No such file or directory");
+  assert.match(item.error, /plugged in/);
+  await lib.scan({ auto: true });
+  assert.equal(item.error, null);
+  item.error = "/x/a.mkv: No such file or directory"; // saved by an older version
+  await lib.scan({ auto: true });
+  assert.equal(item.error, null);
+  lib.markError(item.id, "Invalid data found when processing input");
+  await lib.scan({ auto: true });
+  assert.match(item.error, /Invalid data/, "a broken file stays flagged");
+});
+
+/** A streamer with fake playback, for its timing only. */
+function idleStreamer() {
+  const s = new Streamer({}, { get: () => null, playable: () => [1] }, { savePosition() {}, resumePoint: null }, () => ({ output: { restartAfterHours: 47, restartGapSec: 0.2 }, destinations: [{ id: "d", enabled: true, url: "rtmp://x", key: "" }] }));
+  const sessions = [];
+  s.startSession = async (resume) => {
+    sessions.push(resume);
+    s.setState("on-air");
+  };
+  return { s, sessions };
+}
+
+test("stopping and starting during the gap of a new broadcast doesn't interrupt the new one", async () => {
+  const { s, sessions } = idleStreamer();
+  await s.start();
+  const restart = s.restart("test");
+  s.stop();
+  await s.start();
+  assert.equal(sessions.length, 2);
+  await restart;
+  assert.equal(sessions.length, 2, "the old gap's timer doesn't start another");
+  await s.restart("again", 0);
+  assert.equal(sessions.length, 3, "restarting still works");
+  s.stop();
+});
+
+test("the place in a video holds while nothing is connected", () => {
+  const { s } = idleStreamer();
+  const item = { id: "x", title: "x" };
+  Object.assign(s, { wantRunning: true, state: "starting", session: { links: [], connectedAt: null }, now: { item, isStinger: false, startedAt: Date.now() - 20_000, seekSec: 100 } });
+  s.fail("no connection");
+  assert.equal(s.resumePoint().seekSec, 100, "nothing aired, so nothing is used up");
+  s.held = null;
+  Object.assign(s, { state: "on-air", session: { links: [], connectedAt: Date.now() - 20_000 }, now: { item, isStinger: false, startedAt: Date.now() - 20_000, seekSec: 100 } });
+  s.fail("dropped");
+  assert.ok(Math.abs(s.resumePoint().seekSec - 120) < 1);
+  assert.equal(s.positionSec, s.resumePoint().seekSec, "and it doesn't move while reconnecting");
+  s.stop();
+});
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (what, fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (fn()) return;
+  assert.fail(`timed out waiting for: ${what}`);
+};
+
+test("destinations: each reconnects by itself, says what's wrong, and never shows on air when none works", { skip: !hasFfmpeg, timeout: 90_000 }, async () => {
+  const root = tmp("links");
+  const [dataDir, mediaDir] = ["data", "media"].map((d) => path.join(root, d));
+  for (const d of [dataDir, mediaDir]) mkdirSync(d);
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15", "-f", "lavfi", "-i", "sine", "-t", "90", "-c:v", "libx264", "-preset", "ultrafast", "-g", "15", "-c:a", "aac", path.join(mediaDir, "v.mp4")]);
+  const ports = [0, 1].map((i) => 21000 + i * 5000 + Math.floor(Math.random() * 4000));
+  const servers = [];
+  const listen = (i) => (servers[i] = spawn("ffmpeg", ["-v", "error", "-nostdin", "-listen", "1", "-i", `rtmp://127.0.0.1:${ports[i]}/app/key${i}`, "-c", "copy", "-f", "null", "-"], { stdio: "ignore" }));
+  const settings = {
+    output: { quality: "copy", restartAfterHours: 47, restartGapSec: 0 },
+    destinations: [0, 1].map((i) => ({ id: `d${i}`, name: `Place ${i}`, platform: "custom", url: `rtmp://127.0.0.1:${ports[i]}/app`, key: `key${i}`, enabled: true })),
+    playback: { stingerId: null },
+  };
+  const library = new Library({ dataDir, mediaDir, ffmpeg: "ffmpeg", ffprobe: "ffprobe" }, "t");
+  await library.scan();
+  const s = new Streamer({ ffmpeg: "ffmpeg", ffprobe: "ffprobe" }, library, new Playlist(library, dataDir, () => "sequential", () => 0), () => settings, "t");
+  const states = [];
+  let items = 0;
+  s.on("state", (x) => states.push(x));
+  s.on("item", () => items++);
+  const health = () => s.destinationHealth();
+  try {
+    // Nothing answers.
+    await s.start();
+    await until("a second failure", () => states.filter((x) => x === "error").length >= 2);
+    assert.ok(!states.includes("on-air"));
+    assert.equal(items, 0, "nothing announced");
+    assert.match(health()[0].problem, /refused the connection/);
+    assert.ok(!/127\.0\.0\.1|key0/.test(s.lastError), "the reason doesn't give away the address or key");
+    // One comes up: on air, with the other still flagged.
+    listen(0);
+    await until("on air", () => s.state === "on-air", 25_000);
+    assert.equal(items, 1);
+    assert.equal(health()[0].problem, null);
+    assert.equal(health()[1].state, "retrying");
+    // The other comes up later and joins without a new broadcast.
+    const began = s.sessionStartedAt;
+    listen(1);
+    await until("both connected", () => health().every((h) => h.state === "connected"), 25_000);
+    // One drops and comes back; the video never stops.
+    servers[0].kill("SIGKILL");
+    await until("the drop to show", () => health()[0].state === "retrying");
+    assert.equal(health()[1].state, "connected");
+    assert.equal(s.state, "on-air");
+    listen(0);
+    await until("it to come back", () => health()[0].state === "connected", 25_000);
+    assert.equal(s.sessionStartedAt, began, "still the same broadcast");
+  } finally {
+    s.stop();
+    for (const p of servers) p?.kill("SIGKILL");
+  }
+  assert.deepEqual(health().map((h) => h.problem), [null, null]);
+});
+
+test("changing the name in Settings renames the channel, and only real output changes interrupt a stream", async () => {
+  const { ChannelManager } = await load("channels.js");
+  const root = tmp("names");
+  const env = { dataDir: path.join(root, "data"), mediaDir: path.join(root, "media"), ffmpeg: "ffmpeg", ffprobe: "ffprobe", ytdlp: "yt-dlp", twitchClientId: "" };
+  for (const d of [env.dataDir, env.mediaDir]) mkdirSync(d);
+  let m = new ChannelManager(env);
+  await m.load();
+  let ch = m.channels[0];
+  const reasons = [];
+  ch.streamer.state = "on-air";
+  ch.streamer.restart = async (r) => reasons.push(r);
+  ch.settings.update({ output: { restartGapSec: 20, restartAfterHours: 12 } });
+  assert.equal(reasons.length, 0);
+  ch.settings.update({ output: { videoBitrateKbps: 3000 } });
+  assert.equal(reasons.length, 1);
+  // What older versions left behind: the name changed in Settings only.
+  ch.settings.update({ channelName: "Night Owl" });
+  ch.shutdown();
+  m = new ChannelManager(env);
+  await m.load();
+  ch = m.channels[0];
+  assert.equal(ch.meta.name, "Night Owl");
+  ch.shutdown();
+
+  const srv = await startServer();
+  try {
+    const T = { token: "admintoken" };
+    const id = (await srv.call("GET", "/api/channels", T)).data.channels[0].id;
+    assert.equal((await srv.call("PUT", `/api/channels/${id}/settings`, { ...T, body: { channelName: "New name" } })).status, 200);
+    assert.equal((await srv.call("GET", "/api/channels", T)).data.channels[0].name, "New name");
+    assert.equal((await srv.call("PUT", `/api/channels/${id}/settings`, { ...T, body: { channelName: " " } })).status, 400);
+  } finally {
+    srv.child.kill();
+  }
 });
 
 test("viewer count shows only while on air with a fresh Twitch count", async () => {

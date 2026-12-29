@@ -1,7 +1,7 @@
 {
   "name": "@foreverstream/desktop",
   "productName": "ForeverStream",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "ForeverStream for your computer: streams recordings straight from your drive.",
   "author": "ForeverStream",

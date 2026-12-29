@@ -50,6 +50,9 @@ export class Channel {
     const tag = meta.slug;
     this.settings = new SettingsStore(this.dataDir);
     if (this.settings.settings.channelName === "My 24/7 channel") this.settings.update({ channelName: meta.name });
+    // Older versions renamed only one of the two when the name was changed in Settings.
+    const name = this.settings.settings.channelName.trim().slice(0, 80);
+    if (name) meta.name = name;
     this.library = new Library(chEnv, `library:${tag}`);
     this.playlist = new Playlist(this.library, this.dataDir, () => this.settings.settings.playback.order, () => this.settings.settings.playback.repeatGap);
     this.library.onScanChange = () => this.playlist.refresh(this.streamer.now?.isStinger ? undefined : this.streamer.now?.item.id);
@@ -65,7 +68,9 @@ export class Channel {
       this.community.configure();
       if (next.playback.order !== prev.playback.order) this.playlist.rebuild();
       const destsChanged = JSON.stringify(next.destinations) !== JSON.stringify(prev.destinations);
-      const outputChanged = JSON.stringify({ ...next.output, restartAfterHours: 0 }) !== JSON.stringify({ ...prev.output, restartAfterHours: 0 });
+      // These two only matter at the next new broadcast, so they don't interrupt this one.
+      const picture = (o: typeof next.output) => JSON.stringify({ ...o, restartAfterHours: 0, restartGapSec: 0 });
+      const outputChanged = picture(next.output) !== picture(prev.output);
       if ((destsChanged || outputChanged) && this.streamer.state !== "stopped") void this.streamer.restart("output settings changed", 2);
     });
     this.streamer.on("item", (now: { isStinger: boolean; isLive?: boolean }) => !now.isStinger && !now.isLive && this.analytics.count("plays"));

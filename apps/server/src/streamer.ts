@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import type { Destination, Env, Settings } from "./config.js";
+import { Link, type LinkState } from "./link.js";
 import { run, type Library, type LibraryItem } from "./library.js";
 import { logger } from "./log.js";
 import type { Playlist } from "./playlist.js";
@@ -14,6 +15,15 @@ const QUALITY: Record<Exclude<Settings["output"]["quality"], "copy">, { w: numbe
 
 const TICK_MS = 10_000;
 const SLEEP_GAP_MS = 60_000;
+/** A broadcast that was connected this long starts over with short waits after it fails. */
+const GOOD_MS = 30_000;
+
+/** One broadcast: a connection to each destination. */
+interface Session {
+  links: Link[];
+  /** When the first destination connected. Until then nothing has aired. */
+  connectedAt: number | null;
+}
 
 export interface NowPlaying {
   item: LibraryItem;
@@ -36,29 +46,12 @@ export type OverlayFor = (now: { item: LibraryItem; isStinger: boolean; isLive: 
 
 export type StreamState = "stopped" | "starting" | "on-air" | "restarting" | "error";
 
-/** Escape a value for ffmpeg's tee muxer. */
-function teeEscape(s: string): string {
-  return s.replace(/[\\|[\]]/g, (c) => "\\" + c);
-}
-
-/** Hide stream keys in ffmpeg messages before they reach the log. */
-export function redactKeys(text: string, dests: Destination[]): string {
-  let out = text;
-  for (const d of dests) if (d.key) out = out.split(d.key).join("••••");
-  return out;
-}
-
-export function destinationTarget(d: Destination): string {
-  if (!d.key) return d.url;
-  return d.url.replace(/\/+$/, "") + "/" + d.key;
-}
-
 /**
  * Two-stage pipeline so the outgoing connection never drops between videos:
  *   producer (one per video, real-time, normalised MPEG-TS on stdout)
- *     -> relay (one per broadcast, copies to every destination through the tee muxer)
- * The relay is restarted on a timer (platform broadcast limits) or after a failure, and the
- * current video resumes from where it was.
+ *     -> links (one per destination, each copies the same encode and reconnects by itself)
+ * The links are restarted on a timer (platform broadcast limits) or when every destination is down, and
+ * the current video resumes from where it was.
  */
 export class Streamer extends EventEmitter {
   private log: ReturnType<typeof logger>;
@@ -67,7 +60,16 @@ export class Streamer extends EventEmitter {
   sessionStartedAt: number | null = null;
   lastError: string | null = null;
 
-  private relay: ChildProcess | null = null;
+  private session: Session | null = null;
+  /** Changes with every Start, so a wait left over from before a Stop can't touch the new run. */
+  private run: object | null = null;
+  private retryTimer: NodeJS.Timeout | null = null;
+  /** Where the loop picks up again while nothing is playing: between broadcasts and while reconnecting. */
+  private held: { resume: { item: LibraryItem; seekSec: number } | null } | null = null;
+  /** How each destination is doing, by id. Kept while reconnecting. */
+  private health = new Map<string, { state: LinkState; problem: string | null }>();
+  /** The video started before any destination was connected, so nobody has been told about it yet. */
+  private unannounced = false;
   private producer: ChildProcess | null = null;
   private expectedExit = new WeakSet<ChildProcess>();
   private timer: NodeJS.Timeout | null = null;
@@ -98,8 +100,11 @@ export class Streamer extends EventEmitter {
 
   /** What to resume after a restart: the library video, never the live stand-in. */
   private resumePoint(): { item: LibraryItem; seekSec: number } | null {
+    if (this.held) return this.held.resume;
     if (this.now?.isLive) return this.resumeAfterLive;
-    return this.now && !this.now.isStinger ? { item: this.now.item, seekSec: this.positionSec } : null;
+    if (!this.now || this.now.isStinger) return null;
+    // Until a destination connects nobody has seen any of it, so failed tries don't use up the video.
+    return { item: this.now.item, seekSec: this.session?.connectedAt ? this.positionSec : this.now.seekSec };
   }
 
   /** Whether the channel is relaying your live stream (or about to). */
@@ -109,6 +114,7 @@ export class Streamer extends EventEmitter {
 
   get positionSec(): number {
     if (!this.now) return 0;
+    if (this.held) return this.held.resume?.seekSec ?? 0;
     // Time spent asleep doesn't count, or a video would resume hours past where it stopped.
     const until = this.timer ? Math.min(Date.now(), this.lastTick + TICK_MS * 2) : Date.now();
     return this.now.seekSec + Math.max(0, until - this.now.startedAt) / 1000;
@@ -123,11 +129,17 @@ export class Streamer extends EventEmitter {
     return this.getSettings().destinations.filter((d) => d.enabled && d.url);
   }
 
+  /** Each enabled destination with how it's doing. The problem is safe to show publicly. */
+  destinationHealth(): Array<{ name: string; platform: string; state: LinkState | null; problem: string | null }> {
+    return this.enabledDestinations().map((d) => ({ name: d.name, platform: d.platform, state: null, problem: null, ...this.health.get(d.id) }));
+  }
+
   async start(): Promise<void> {
     if (this.wantRunning) return;
     if (this.enabledDestinations().length === 0) throw new Error("Add and enable at least one destination first");
     if (this.library.playable().length === 0) throw new Error("The library has no playable videos yet");
     this.wantRunning = true;
+    this.run = {};
     this.retryDelayMs = 2000;
     const resume = this.playlist.resumePoint;
     const item = resume && this.library.get(resume.id);
@@ -143,6 +155,11 @@ export class Streamer extends EventEmitter {
     this.live = null;
     this.resumeAfterLive = null;
     this.killAll();
+    this.run = null;
+    this.restarting = false;
+    this.held = null;
+    this.health.clear();
+    this.lastError = null;
     this.now = null;
     this.sessionStartedAt = null;
     this.setState("stopped");
@@ -154,10 +171,7 @@ export class Streamer extends EventEmitter {
   skip(): void {
     if (!this.producer || !this.now || this.now.isLive) return;
     this.log.info(`Skipping ${this.now.item.title}`);
-    this.detach(this.producer);
-    this.expectedExit.add(this.producer);
-    this.producer.kill("SIGTERM");
-    this.producer = null;
+    this.stopProducer();
     if (!this.now.isStinger) this.library.markPlayed(this.now.item.id);
     void this.playNext();
   }
@@ -167,18 +181,21 @@ export class Streamer extends EventEmitter {
     // One restart at a time: a timer and a settings change landing together must not start two relays.
     if (!this.wantRunning || this.restarting) return;
     this.restarting = true;
+    const run = this.run;
     try {
       this.log.info(`Restarting broadcast: ${reason}`);
       this.emit("restart", reason);
       const resume = this.resumePoint();
       this.killAll();
+      this.held = { resume };
+      this.health.clear();
       this.setState("restarting");
       const gap = Math.max(0, gapSec) * 1000;
       await new Promise((r) => setTimeout(r, gap));
-      if (!this.wantRunning) return;
+      if (this.run !== run) return; // stopped during the gap, and maybe started again since
       await this.startSession(resume);
     } finally {
-      this.restarting = false;
+      if (this.run === run) this.restarting = false;
     }
   }
 
@@ -207,57 +224,41 @@ export class Streamer extends EventEmitter {
     if (this.state === "on-air" && this.now && !this.now.isStinger && !this.now.isLive) this.playlist.savePosition(this.now.item.id, this.positionSec);
   }
 
-  /** Stop a producer's output reaching the relay at once, so two videos never mix in the outgoing stream. */
-  private detach(producer: ChildProcess | null): void {
-    if (producer?.stdout && this.relay?.stdin) producer.stdout.unpipe(this.relay.stdin);
+  /** End the current video. Its output stops reaching the destinations at once, so two videos never mix. */
+  private stopProducer(): void {
+    const p = this.producer;
+    this.producer = null;
+    if (!p || p.exitCode !== null) return;
+    this.expectedExit.add(p);
+    p.kill("SIGTERM");
+    setTimeout(() => p.exitCode === null && p.signalCode === null && p.kill("SIGKILL"), 5000).unref();
   }
 
   private killAll(): void {
-    this.detach(this.producer);
-    for (const p of [this.producer, this.relay]) {
-      if (p && p.exitCode === null) {
-        this.expectedExit.add(p);
-        p.kill("SIGTERM");
-        setTimeout(() => p.exitCode === null && p.kill("SIGKILL"), 5000).unref();
-      }
-    }
-    this.producer = null;
-    this.relay = null;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.stopProducer();
+    const session = this.session;
+    this.session = null;
+    for (const link of session?.links ?? []) link.close();
   }
 
   private async startSession(resume: { item: LibraryItem; seekSec: number } | null): Promise<void> {
-    if (this.relay || this.producer) this.killAll();
+    this.killAll();
     this.setState("starting");
     this.quickFails = 0;
     const dests = this.enabledDestinations();
-    const tee = dests.map((d) => `[f=flv:onfail=ignore:flvflags=no_duration_filesize:bsfs/a=aac_adtstoasc]${teeEscape(destinationTarget(d))}`).join("|");
-    const args = [
-      "-hide_banner", "-loglevel", "warning", "-nostdin",
-      "-fflags", "+genpts+discardcorrupt", "-analyzeduration", "3000000",
-      "-f", "mpegts", "-i", "pipe:0",
-      "-map", "0:v:0", "-map", "0:a:0",
-      "-c", "copy",
-      // The tee muxer copies codec tags from the MPEG-TS input; set the FLV ones (H.264 = 7, AAC = 10).
-      "-tag:v", "7", "-tag:a", "10",
-      "-f", "tee", tee,
-    ];
-    const relay = spawn(this.env.ffmpeg, args, { stdio: ["pipe", "ignore", "pipe"], windowsHide: true });
-    this.relay = relay;
+    if (dests.length === 0) {
+      this.fail("Turn on at least one destination");
+      return;
+    }
+    const session: Session = { links: [], connectedAt: null };
+    this.session = session;
     this.sessionStartedAt = Date.now();
-    relay.stdin!.on("error", () => { /* relay died; handled on exit */ });
-    relay.stderr!.on("data", (d: Buffer) => {
-      for (const line of d.toString().split("\n")) {
-        const msg = line.trim();
-        // Expected at every switch between videos; ffmpeg corrects them.
-        if (!msg || /timestamp discontinuity|Packet corrupt|Non-monotonous DTS|out of order/.test(msg)) continue;
-        this.log.warn(`relay: ${redactKeys(msg, dests)}`);
-      }
-    });
-    relay.on("error", (err) => this.fail(`Could not start ffmpeg: ${err.message}`, relay));
-    relay.on("exit", (code) => {
-      if (this.expectedExit.has(relay)) return;
-      this.fail(`The outgoing stream stopped (ffmpeg exit ${code})`, relay);
-    });
+    for (const dest of dests) {
+      session.links.push(new Link({ ffmpeg: this.env.ffmpeg, dest, log: this.log, onChange: () => this.linkChanged(session) }));
+    }
+    this.noteHealth(session);
     this.log.info(`Broadcast started to ${dests.map((d) => d.name).join(", ")}`);
     this.emit("session", this.sessionStartedAt);
     if (this.live) {
@@ -268,23 +269,57 @@ export class Streamer extends EventEmitter {
     else await this.playNext();
   }
 
-  private fail(message: string, source?: ChildProcess): void {
-    if (!this.wantRunning) return;
-    // A relay can report both "error" and "exit"; an old relay can report after a restart. Handle each failure once.
-    if (source && source !== this.relay) return;
-    if (source) this.expectedExit.add(source);
+  private noteHealth(session: Session): void {
+    this.health = new Map(session.links.map((l) => [l.dest.id, { state: l.state, problem: l.problem }]));
+  }
+
+  /** A destination connected or dropped. The others carry on; only when all are down does the video wait. */
+  private linkChanged(session: Session): void {
+    if (this.session !== session) return;
+    this.noteHealth(session);
+    if (session.links.some((l) => l.state === "connected")) {
+      session.connectedAt ??= Date.now();
+      this.lastError = null;
+      this.setState("on-air");
+      if (this.unannounced && this.now) {
+        this.unannounced = false;
+        this.emit("item", this.now);
+      }
+    } else if (session.links.every((l) => l.state === "retrying")) {
+      this.fail(session.links.map((l) => `${l.dest.name} ${l.problem}`).join(". "));
+    }
+  }
+
+  private fail(message: string): void {
+    if (!this.wantRunning || this.state === "error") return;
     this.lastError = message;
     this.log.error(message);
     this.emit("failure", message);
-    this.setState("error");
     const resume = this.resumePoint();
+    if (this.session?.connectedAt && Date.now() - this.session.connectedAt > GOOD_MS) this.retryDelayMs = 2000;
     this.killAll();
+    this.held = { resume };
+    this.setState("error");
     const delay = this.retryDelayMs;
     this.retryDelayMs = Math.min(this.retryDelayMs * 2, 60_000);
     this.log.info(`Retrying in ${Math.round(delay / 1000)}s`);
-    setTimeout(() => {
+    this.retryTimer = setTimeout(() => {
       if (this.wantRunning && this.state === "error") void this.startSession(resume);
     }, delay);
+  }
+
+  /** Tell the rest of the channel what's playing, once somebody can see it. */
+  private announce(): void {
+    this.unannounced = this.state !== "on-air";
+    if (!this.unannounced) this.emit("item", this.now);
+  }
+
+  /** Send a producer's output to every destination for as long as it is the one playing. */
+  private feed(producer: ChildProcess, session: Session): void {
+    producer.stdout!.on("data", (chunk: Buffer) => {
+      if (this.producer !== producer || this.session !== session) return;
+      for (const link of session.links) link.write(chunk);
+    });
   }
 
   private async playNext(): Promise<void> {
@@ -313,13 +348,8 @@ export class Streamer extends EventEmitter {
     this.resumeAfterLive = this.resumePoint();
     this.log.info(`Going live: ${title}`);
     this.emit("live", true);
-    if (this.restarting || this.state === "error" || this.state === "starting") return; // the new session picks it up
-    if (this.producer) {
-      this.detach(this.producer);
-      this.expectedExit.add(this.producer);
-      this.producer.kill("SIGTERM");
-      this.producer = null;
-    }
+    if (!this.session) return; // between broadcasts: the next one picks it up
+    this.stopProducer();
     await this.playLive();
   }
 
@@ -331,21 +361,16 @@ export class Streamer extends EventEmitter {
     this.emit("live", false);
     const resume = this.resumeAfterLive;
     this.resumeAfterLive = null;
-    if (this.producer && this.now?.isLive) {
-      this.detach(this.producer);
-      this.expectedExit.add(this.producer);
-      this.producer.kill("SIGTERM");
-      this.producer = null;
-    }
-    if (!this.wantRunning || !this.relay || this.restarting) return;
+    if (this.now?.isLive) this.stopProducer();
+    if (!this.wantRunning || !this.session) return;
     if (resume) void this.play(resume.item, resume.seekSec, false);
     else void this.playNext();
   }
 
   private async playLive(): Promise<void> {
-    const relay = this.relay;
+    const session = this.session;
     const live = this.live;
-    if (!relay || relay.exitCode !== null || !live) return;
+    if (!session || !live) return;
     const item: LibraryItem = {
       id: "live", title: live.title, source: { type: "url", url: live.input }, durationSec: 0, addedAt: new Date().toISOString(),
       originalDate: null, enabled: true, plays: 0, lastPlayedAt: null, error: null,
@@ -355,12 +380,12 @@ export class Streamer extends EventEmitter {
     const producer = spawn(this.env.ffmpeg, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     this.producer = producer;
     this.now = { item, isStinger: false, isLive: true, startedAt: Date.now(), seekSec: 0 };
-    producer.stdout!.pipe(relay.stdin!, { end: false });
+    this.held = null;
+    this.feed(producer, session);
     let stderr = "";
     producer.stderr!.on("data", (d: Buffer) => (stderr = (stderr + d).slice(-2000)));
     producer.on("error", (err) => this.log.error(`Could not start ffmpeg: ${err.message}`));
     producer.on("exit", (code) => {
-      producer.stdout?.unpipe(relay.stdin!);
       if (this.expectedExit.has(producer) || this.producer !== producer) return;
       this.producer = null;
       if (!this.live) return;
@@ -373,12 +398,10 @@ export class Streamer extends EventEmitter {
       // A short drop: try the live stream again before giving up on it.
       this.log.warn(`Live stream dropped, trying again: ${stderr.trim().split("\n").pop() || `ffmpeg exit ${code}`}`);
       setTimeout(() => {
-        if (this.live && !this.producer && this.relay === relay && relay.exitCode === null) void this.playLive();
+        if (this.live && !this.producer && this.session === session) void this.playLive();
       }, 3000);
     });
-    this.retryDelayMs = 2000;
-    this.setState("on-air");
-    this.emit("item", this.now);
+    this.announce();
   }
 
   private async hasAudio(input: string): Promise<boolean> {
@@ -442,11 +465,11 @@ export class Streamer extends EventEmitter {
   }
 
   private async play(item: LibraryItem, seekSec: number, isStinger: boolean): Promise<void> {
-    const relay = this.relay;
-    if (!relay || relay.exitCode !== null) return;
+    const session = this.session;
+    if (!session) return;
     const input = this.library.inputFor(item);
     const audio = await this.hasAudio(input);
-    if (this.relay !== relay || this.live) return; // a restart happened while probing, or you went live
+    if (this.session !== session || this.live) return; // a restart happened while probing, or you went live
     const offset = this.sessionStartedAt ? (Date.now() - this.sessionStartedAt) / 1000 + 0.5 : 0;
     const seek = seekSec > 5 && seekSec < item.durationSec - 5 ? Math.floor(seekSec) : 0;
     const args = this.producerArgs(input, { audio, seek, offset, realtime: true, overlay: this.overlayArgs(item, isStinger, false), live: false });
@@ -455,12 +478,12 @@ export class Streamer extends EventEmitter {
     this.producer = producer;
     this.now = { item, isStinger, startedAt: Date.now(), seekSec: seek };
     this.lastWasStinger = isStinger;
-    producer.stdout!.pipe(relay.stdin!, { end: false });
+    this.held = null;
+    this.feed(producer, session);
     let stderr = "";
     producer.stderr!.on("data", (d: Buffer) => (stderr = (stderr + d).slice(-2000)));
     producer.on("error", (err) => this.log.error(`Could not start ffmpeg: ${err.message}`));
     producer.on("exit", (code) => {
-      producer.stdout?.unpipe(relay.stdin!);
       if (this.expectedExit.has(producer)) return;
       if (this.producer !== producer) return;
       this.producer = null;
@@ -482,13 +505,11 @@ export class Streamer extends EventEmitter {
         if (!isStinger) this.library.markPlayed(item.id);
       }
       if (ranSec >= 5) this.quickFails = 0;
-      if (relay.exitCode === null) void this.playNext();
+      void this.playNext();
     });
 
-    this.retryDelayMs = 2000;
-    this.setState("on-air");
     this.log.info(`${isStinger ? "Stinger" : "Now playing"}: ${item.title}${seek ? ` from ${Math.round(seek)}s` : ""}`);
     if (!isStinger) this.playlist.savePosition(item.id, seek);
-    this.emit("item", this.now);
+    this.announce();
   }
 }

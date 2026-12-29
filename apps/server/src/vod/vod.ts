@@ -9,7 +9,7 @@ import { fill } from "../format.js";
 import type { Library } from "../library.js";
 import { run } from "../library.js";
 import { logger } from "../log.js";
-import { destinationTarget } from "../streamer.js";
+import { destinationTarget } from "../link.js";
 import { Helix } from "../twitch.js";
 import * as s3 from "./s3.js";
 import * as yt from "./youtube.js";

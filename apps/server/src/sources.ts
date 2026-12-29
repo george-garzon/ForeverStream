@@ -309,7 +309,7 @@ export class SourceSync {
 
   /**
    * yt-dlp keeps an archive of what it has already downloaded, so each run only fetches new videos.
-   * Live and upcoming streams are skipped; they are picked up once they become past broadcasts.
+   * Live and upcoming streams are skipped (the ? lets through sites that don't say); they are picked up once they become past broadcasts.
    */
   private async ytdlpSync(src: Source, url: string, dir: string): Promise<number> {
     const archive = path.join(this.dataDir, `sync-${src.id}.archive`);
@@ -318,7 +318,7 @@ export class SourceSync {
       "--yes-playlist",
       "--download-archive", archive,
       "--playlist-end", String(src.maxItems),
-      "--match-filter", "!is_live & live_status!=is_upcoming",
+      "--match-filter", "!is_live & live_status!=?is_upcoming",
       "--no-abort-on-error", "--ignore-errors",
       "--write-subs", "--sub-langs", "live_chat,rechat",
       "--restrict-filenames",
