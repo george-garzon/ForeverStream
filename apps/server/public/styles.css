@@ -179,3 +179,11 @@ td.actions .btn { margin-left: 6px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .danger { color: #b42318; }
+
+.lib-filters { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: flex-end; margin: 14px 0 8px; }
+.lib-filters label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.lib-filters input, .lib-filters select { min-width: 0; }
+.source { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
+.source .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.source-status { font-size: 13px; }
+.source-status.bad { color: #b42318; }

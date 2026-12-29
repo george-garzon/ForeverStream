@@ -11,7 +11,7 @@
   const items = titles.map((t, i) => ({
     id: (0xa1b2c3d4e500 + i).toString(16),
     title: t,
-    source: { type: "file", path: `${t}.mp4` },
+    source: { type: "file", path: [`${t}.mp4`, `imports/${t}.mp4`, `sync/my-past-broadcasts/${t}.mp4`, `vods/${t}.mp4`][i % 4] },
     durationSec: 3600 + i * 1730,
     addedAt: iso(40 * 86400_000),
     originalDate: iso((60 - i * 6) * 86400_000),
@@ -171,6 +171,17 @@
             steps: { mp4: step("done", "Copied into MP4 without re-encoding"), youtube: step("failed", "YouTube said: quotaExceeded"), storage: step("skipped", "Off"), library: step("done", "Added to the 24/7 library") } },
         ],
       });
+    }
+    if (p === "/api/sources") {
+      if (method !== "GET") return json({ error: "Saving is off in the demo." }, 400);
+      return json({ sources: [
+        { id: "s1", name: "My past broadcasts", kind: "platform", enabled: true, platform: "twitch", username: "nightowl", url: "", remote: "", everyMinutes: 360, maxItems: 20,
+          s3: { endpoint: "", region: "auto", bucket: "", prefix: "", accessKeyId: "", secretAccessKey: "", pathStyle: true },
+          lastRunAt: iso(2 * H), lastOk: true, lastResult: "Fetched 2 new videos, 2 added to the library", running: false, folder: "sync/my-past-broadcasts" },
+        { id: "s2", name: "Drive highlights", kind: "rclone", enabled: true, platform: "twitch", username: "", url: "", remote: "gdrive:Highlights", everyMinutes: 720, maxItems: 20,
+          s3: { endpoint: "", region: "auto", bucket: "", prefix: "", accessKeyId: "", secretAccessKey: "", pathStyle: true },
+          lastRunAt: iso(5 * H), lastOk: true, lastResult: "Up to date", running: false, folder: "sync/drive-highlights" },
+      ] });
     }
     if (p === "/api/settings") return json(settings);
     if (p === "/api/library") return json({ items, queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });

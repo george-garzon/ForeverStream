@@ -232,11 +232,58 @@ async function loadLibrary() {
   renderLibrary();
   renderQueue();
   renderStingerOptions();
+  loadSources().catch(() => {});
+}
+
+/** Where a video came from, for the filter: the folder it sits in, or a link. */
+function originOf(item) {
+  if (item.source.type === "url") return "Link";
+  const parts = item.source.path.split(/[\\/]/);
+  if (parts[0] === "imports") return "Imported";
+  if (parts[0] === "vods") return "Recorded";
+  if (parts[0] === "sync" && parts.length > 2) return `Synced: ${parts[1]}`;
+  return "Folder";
+}
+function filteredLibrary() {
+  const text = $("#f-text").value.trim().toLowerCase();
+  const from = $("#f-from").value ? Date.parse($("#f-from").value) : null;
+  const to = $("#f-to").value ? Date.parse($("#f-to").value) + 86400_000 : null;
+  const origin = $("#f-origin").value;
+  const state = $("#f-state").value;
+  const [minLen, maxLen] = ($("#f-length").value || "-").split("-").map((v) => (v ? Number(v) * 60 : null));
+  return library.items.filter((item) => {
+    const when = Date.parse(item.originalDate || item.addedAt) || 0;
+    if (text && !item.title.toLowerCase().includes(text)) return false;
+    if (from !== null && when < from) return false;
+    if (to !== null && when >= to) return false;
+    if (origin && originOf(item) !== origin) return false;
+    if (state === "on" && !item.enabled) return false;
+    if (state === "off" && item.enabled) return false;
+    if (state === "never" && item.plays > 0) return false;
+    if (state === "error" && !item.error) return false;
+    if (minLen !== null && item.durationSec < minLen) return false;
+    if (maxLen !== null && item.durationSec >= maxLen) return false;
+    return true;
+  });
+}
+function renderOriginOptions() {
+  const sel = $("#f-origin");
+  const current = sel.value;
+  const origins = [...new Set(library.items.map(originOf))].sort();
+  sel.replaceChildren(el("option", { value: "" }, "Anywhere"), ...origins.map((o) => el("option", { value: o }, o)));
+  sel.value = origins.includes(current) ? current : "";
 }
 
 function renderLibrary() {
-  const rows = [...library.items].sort((a, b) => (Date.parse(a.originalDate || a.addedAt) || 0) - (Date.parse(b.originalDate || b.addedAt) || 0));
-  $("#library-empty").hidden = rows.length > 0;
+  renderOriginOptions();
+  const shown = filteredLibrary();
+  const rows = [...shown].sort((a, b) => (Date.parse(a.originalDate || a.addedAt) || 0) - (Date.parse(b.originalDate || b.addedAt) || 0));
+  $("#library-empty").hidden = library.items.length > 0;
+  const on = library.items.filter((i) => i.enabled).length;
+  $("#lib-count").textContent = library.items.length
+    ? `Showing ${shown.length} of ${library.items.length}. ${on} turned on for the rotation.`
+    : "";
+  $("#bulk-on").disabled = $("#bulk-off").disabled = shown.length === 0;
   $("#library-rows").replaceChildren(
     ...rows.map((item) => {
       const toggle = el("input", { type: "checkbox", "aria-label": `Play ${item.title}`, disabled: !can("editor") });
@@ -248,6 +295,7 @@ function renderLibrary() {
         title,
         el("td", {}, fmt(item.durationSec)),
         el("td", {}, item.originalDate ? new Date(item.originalDate).toLocaleDateString() : "—"),
+        el("td", { class: "muted small" }, originOf(item)),
         el("td", {}, String(item.plays)),
         can("editor") ? el("td", { class: "actions" },
           el("button", { class: "btn btn-sm", onclick: async () => { await api(ch("/api/queue"), { method: "POST", body: { id: item.id } }); loadLibrary(); } }, "Play next"),
@@ -266,6 +314,111 @@ function renderLibrary() {
   );
   $("#jobs").replaceChildren(...library.jobs.slice(0, 5).map((j) => el("li", {}, `${j.status === "running" ? "Downloading" : j.status === "done" ? "Done" : "Failed"}: ${j.url} · ${j.message}`)));
 }
+for (const id of ["#f-text", "#f-from", "#f-to", "#f-origin", "#f-state", "#f-length"]) $(id).addEventListener("input", () => renderLibrary());
+$("#f-clear").addEventListener("click", () => {
+  for (const id of ["#f-text", "#f-from", "#f-to", "#f-origin", "#f-state", "#f-length"]) $(id).value = "";
+  renderLibrary();
+});
+async function bulkEnable(enabled) {
+  const ids = filteredLibrary().map((i) => i.id);
+  if (!ids.length) return;
+  if (!confirm(`${enabled ? "Turn on" : "Turn off"} ${ids.length} ${ids.length === 1 ? "video" : "videos"}?`)) return;
+  try {
+    await api(ch("/api/library/bulk"), { method: "POST", body: { ids, enabled } });
+    loadLibrary();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+$("#bulk-on").addEventListener("click", () => bulkEnable(true));
+$("#bulk-off").addEventListener("click", () => bulkEnable(false));
+
+/* ---------- Automatic sources ---------- */
+let sourcesDraft = [];
+const KIND_TEXT = { platform: "Past broadcasts", playlist: "Playlist or channel link", s3: "S3 folder", rclone: "rclone folder" };
+async function loadSources() {
+  if (!can("editor")) return;
+  const { sources } = await api(ch("/api/sources"));
+  sourcesDraft = sources;
+  renderSources();
+}
+function renderSources() {
+  const list = $("#source-list");
+  list.replaceChildren();
+  if (!sourcesDraft.length) list.append(el("p", { class: "muted" }, "No automatic sources yet."));
+  sourcesDraft.forEach((src, i) => {
+    const field = (label, getter, setter, props = {}, hint = "") => {
+      const input = el("input", props);
+      if (props.type === "checkbox") input.checked = !!getter();
+      else input.value = getter() ?? "";
+      input.addEventListener("input", () => setter(props.type === "checkbox" ? input.checked : props.type === "number" ? Number(input.value) : input.value));
+      input.addEventListener("change", () => setter(props.type === "checkbox" ? input.checked : props.type === "number" ? Number(input.value) : input.value));
+      return props.type === "checkbox"
+        ? el("label", { class: "check" }, input, " ", label)
+        : el("label", {}, label, " ", input, hint ? el("span", { class: "hint" }, hint) : "");
+    };
+    const fields = [field("Name", () => src.name, (v) => (src.name = v))];
+    if (src.kind === "platform") {
+      const sel = el("select", {}, el("option", { value: "twitch" }, "Twitch"), el("option", { value: "youtube" }, "YouTube"), el("option", { value: "kick" }, "Kick (not supported)"));
+      sel.value = src.platform;
+      sel.addEventListener("change", () => { src.platform = sel.value; renderSources(); });
+      fields.push(el("label", {}, "Platform ", sel, src.platform === "kick" ? el("span", { class: "hint" }, "Kick has no past broadcasts page tools can read. Import Kick VODs one link at a time instead.") : ""));
+      fields.push(field("Your channel name", () => src.username, (v) => (src.username = v), { autocomplete: "off", placeholder: "yourname" }));
+    }
+    if (src.kind === "playlist") fields.push(field("Playlist or channel link", () => src.url, (v) => (src.url = v), { type: "url", placeholder: "https://www.youtube.com/playlist?list=…" }));
+    if (src.kind === "s3") {
+      fields.push(
+        field("Endpoint", () => src.s3.endpoint, (v) => (src.s3.endpoint = v), { type: "url", placeholder: "https://s3.us-east-1.amazonaws.com" }),
+        field("Region", () => src.s3.region, (v) => (src.s3.region = v)),
+        field("Bucket", () => src.s3.bucket, (v) => (src.s3.bucket = v)),
+        field("Folder (prefix)", () => src.s3.prefix, (v) => (src.s3.prefix = v), { placeholder: "streams/" }),
+        field("Access key ID", () => src.s3.accessKeyId, (v) => (src.s3.accessKeyId = v), { autocomplete: "off" }),
+        field("Secret access key", () => src.s3.secretAccessKey, (v) => (src.s3.secretAccessKey = v), { type: "password", autocomplete: "off" }),
+        field("Path-style addresses (MinIO and most self-hosted storage)", () => src.s3.pathStyle, (v) => (src.s3.pathStyle = v), { type: "checkbox" }),
+      );
+    }
+    if (src.kind === "rclone") fields.push(field("Remote and folder", () => src.remote, (v) => (src.remote = v), { placeholder: "gdrive:Streams" }, "Set the remote up first with rclone config. See the self-host guide."));
+    fields.push(field("Check every (minutes)", () => src.everyMinutes, (v) => (src.everyMinutes = v), { type: "number", min: 15, max: 10080 }));
+    if (src.kind !== "rclone") fields.push(field(src.kind === "s3" ? "Most files per check" : "Keep the newest", () => src.maxItems, (v) => (src.maxItems = v), { type: "number", min: 1, max: 500 }));
+    const status = src.lastRunAt
+      ? `${src.running ? "Checking now. " : ""}Last checked ${new Date(src.lastRunAt).toLocaleString()}: ${src.lastResult}`
+      : src.running ? "Checking now." : "Not checked yet.";
+    list.append(el("div", { class: "source" },
+      el("div", { class: "row between wrap-row" },
+        el("strong", {}, KIND_TEXT[src.kind] || src.kind),
+        el("div", { class: "row gap" },
+          field("On", () => src.enabled, (v) => (src.enabled = v), { type: "checkbox" }),
+          src.id && src.lastRunAt !== undefined ? el("button", { class: "btn btn-sm", type: "button", onclick: async () => {
+            try { await api(ch(`/api/sources/${src.id}/run`), { method: "POST" }); setTimeout(loadSources, 1500); } catch (err) { alert(err.message); }
+          } }, "Check now") : "",
+          el("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => { sourcesDraft.splice(i, 1); renderSources(); } }, "Remove"),
+        ),
+      ),
+      el("div", { class: "fields" }, ...fields),
+      el("div", { class: `source-status${src.lastOk === false ? " bad" : ""}` }, status, src.folder ? ` Files go in ${src.folder}.` : ""),
+    ));
+  });
+}
+$$("[data-add-source]").forEach((b) => b.addEventListener("click", () => {
+  const kind = b.dataset.addSource;
+  sourcesDraft.push({
+    id: "", kind, enabled: true, name: kind === "platform" ? "My past broadcasts" : KIND_TEXT[kind], url: "", platform: "twitch", username: "",
+    remote: "", everyMinutes: 360, maxItems: 20, lastRunAt: null, lastOk: null, lastResult: "",
+    s3: { endpoint: "", region: "auto", bucket: "", prefix: "", accessKeyId: "", secretAccessKey: "", pathStyle: true },
+  });
+  renderSources();
+}));
+$("#save-sources").addEventListener("click", async () => {
+  try {
+    const { sources } = await api(ch("/api/sources"), { method: "PUT", body: { sources: sourcesDraft } });
+    sourcesDraft = sources;
+    renderSources();
+    $("#sources-saved").textContent = "Saved. New sources are checked within a minute.";
+  } catch (err) {
+    $("#sources-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#sources-saved").textContent = ""), 5000);
+});
 
 $("#scan").addEventListener("click", async (e) => {
   e.target.disabled = true;
@@ -283,7 +436,7 @@ $("#add-form").addEventListener("submit", async (e) => {
   const url = $("#add-url").value.trim();
   const mode = $("#add-mode").value;
   try {
-    await api(mode === "import" ? "/api/library/import" : "/api/library/url", { method: "POST", body: { url } });
+    await api(ch(mode === "import" ? "/api/library/import" : "/api/library/url"), { method: "POST", body: { url } });
     $("#add-url").value = "";
     loadLibrary();
   } catch (err) {

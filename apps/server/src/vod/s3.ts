@@ -1,5 +1,8 @@
 import { createHash, createHmac } from "node:crypto";
-import { open, stat } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { open, rename, stat, unlink } from "node:fs/promises";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 
 /** Minimal S3-compatible client (AWS, Cloudflare R2, Backblaze B2, MinIO, Wasabi): multipart upload with SigV4. */
 export interface S3Config {
@@ -113,5 +116,50 @@ export async function uploadFile(cfg: S3Config, file: string, key: string, onPro
     return target.toString();
   } finally {
     await fh.close();
+  }
+}
+
+export interface S3Object {
+  key: string;
+  size: number;
+  etag: string;
+  lastModified: string;
+}
+
+const xmlText = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
+
+/** List every object under a prefix (ListObjectsV2, following continuation tokens). */
+export async function listObjects(cfg: S3Config, prefix: string, limit = 10_000): Promise<S3Object[]> {
+  if (!cfg.endpoint || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey) throw new Error("Storage needs an endpoint, bucket and access keys");
+  const base = new URL(cfg.endpoint);
+  const out: S3Object[] = [];
+  let token = "";
+  do {
+    const url = cfg.pathStyle ? new URL(`${base.origin}/${enc(cfg.bucket)}`) : new URL(`${base.protocol}//${cfg.bucket}.${base.host}/`);
+    url.searchParams.set("list-type", "2");
+    if (prefix) url.searchParams.set("prefix", prefix);
+    if (token) url.searchParams.set("continuation-token", token);
+    const xml = await (await call(cfg, "GET", url)).text();
+    for (const m of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+      const get = (tag: string) => xmlText(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(m[1])?.[1] ?? "");
+      out.push({ key: get("Key"), size: Number(get("Size")) || 0, etag: get("ETag").replace(/"/g, ""), lastModified: get("LastModified") });
+    }
+    token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? xmlText(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/.exec(xml)?.[1] ?? "") : "";
+  } while (token && out.length < limit);
+  return out;
+}
+
+/** Download one object to a file. Writes to a .part file first, so a cut-off download never looks finished. */
+export async function downloadObject(cfg: S3Config, key: string, dest: string): Promise<void> {
+  const url = objectUrl(cfg, key);
+  const res = await fetch(url, { headers: sign(cfg, "GET", url, sha256("")), signal: AbortSignal.timeout(6 * 3600_000) });
+  if (!res.ok || !res.body) throw new Error(`Storage answered ${res.status} for ${key}`);
+  const part = dest + ".part";
+  try {
+    await pipeline(Readable.fromWeb(res.body as any), createWriteStream(part));
+    await rename(part, dest);
+  } catch (err) {
+    await unlink(part).catch(() => undefined);
+    throw err;
   }
 }
