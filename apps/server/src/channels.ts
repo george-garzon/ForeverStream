@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { Analytics } from "./analytics.js";
+import { clipper } from "./clipper.js";
 import { Community } from "./community.js";
 import { SettingsStore, type Env } from "./config.js";
 import { Library } from "./library.js";
@@ -56,6 +57,17 @@ export class Channel {
       if ((destsChanged || outputChanged) && this.streamer.state !== "stopped") void this.streamer.restart("output settings changed", 2);
     });
     this.streamer.on("item", (now: { isStinger: boolean }) => !now.isStinger && this.analytics.count("plays"));
+    if (clipper.configured) {
+      this.community.onClip = async (user) => {
+        const now = this.streamer.now;
+        if (!now) return;
+        const { status, data } = await clipper.json("POST", `/channels/${meta.id}/marker`, {
+          itemId: now.item.id, title: now.item.title, path: this.library.inputFor(now.item),
+          t: Math.floor(this.streamer.positionSec), reason: `!clip from ${user}`,
+        });
+        if (status >= 300) throw new Error(data.error ?? `clipper answered ${status}`);
+      };
+    }
     this.streamer.on("restart", () => this.analytics.count("restarts"));
     this.streamer.on("failure", () => this.analytics.count("errors"));
   }
@@ -122,7 +134,8 @@ export class ChannelManager {
     const meta: ChannelMeta = { id: randomUUID(), slug: "my-channel", name: "My 24/7 channel", createdAt: new Date().toISOString() };
     const chData = path.join(this.env.dataDir, "channels", meta.id);
     const old = ["settings.json", "library.json", "playlist.json", "analytics.json"].filter((f) => existsSync(path.join(this.env.dataDir, f)));
-    if (old.length) {
+    const looseVideos = readdirSync(this.env.mediaDir).some((n) => /\.(mp4|mkv|mov|flv|webm|ts|m4v|avi)$/i.test(n));
+    if (old.length || looseVideos) {
       mkdirSync(chData, { recursive: true });
       for (const f of old) renameSync(path.join(this.env.dataDir, f), path.join(chData, f));
       const target = path.join(this.env.mediaDir, meta.slug);
@@ -153,7 +166,7 @@ export class ChannelManager {
   async create(name: unknown, slug?: unknown): Promise<Channel> {
     if (typeof name !== "string" || !name.trim()) throw new Error("Give the channel a name");
     let base = slugify(typeof slug === "string" && slug.trim() ? slug : name);
-    if (base === "deleted") base = "channel";
+    if (["deleted", "public"].includes(base)) base = `${base}-channel`;
     let candidate = base;
     for (let i = 2; this.find(candidate); i++) candidate = `${base}-${i}`;
     const meta: ChannelMeta = { id: randomUUID(), slug: candidate, name: name.trim().slice(0, 80), createdAt: new Date().toISOString() };

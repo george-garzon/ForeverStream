@@ -18,10 +18,10 @@ async function init() {
   $("notifyItem").checked = cfg.notifyItem;
 }
 
-async function ensurePermission(origin) {
-  const perm = { origins: [`${origin}/*`] };
-  if (await chrome.permissions.contains(perm)) return true;
-  return chrome.permissions.request(perm);
+function ensurePermission(origin) {
+  // Must be the first await after the click: Chrome only shows the permission prompt during a user gesture.
+  // request() resolves true straight away when access was already granted.
+  return chrome.permissions.request({ origins: [`${origin}/*`] });
 }
 
 $("form").addEventListener("submit", async (e) => {

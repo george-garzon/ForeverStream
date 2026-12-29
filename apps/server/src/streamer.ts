@@ -26,6 +26,13 @@ function teeEscape(s: string): string {
   return s.replace(/[\\|[\]]/g, (c) => "\\" + c);
 }
 
+/** Hide stream keys in ffmpeg messages before they reach the log. */
+export function redactKeys(text: string, dests: Destination[]): string {
+  let out = text;
+  for (const d of dests) if (d.key) out = out.split(d.key).join("••••");
+  return out;
+}
+
 export function destinationTarget(d: Destination): string {
   if (!d.key) return d.url;
   return d.url.replace(/\/+$/, "") + "/" + d.key;
@@ -52,6 +59,9 @@ export class Streamer extends EventEmitter {
   private retryDelayMs = 2000;
   private lastWasStinger = false;
   private wantRunning = false;
+  private restarting = false;
+  /** Videos in a row that failed within seconds. Several in a row means the problem isn't the videos. */
+  private quickFails = 0;
 
   constructor(
     private env: Env,
@@ -105,6 +115,7 @@ export class Streamer extends EventEmitter {
   skip(): void {
     if (!this.producer || !this.now) return;
     this.log.info(`Skipping ${this.now.item.title}`);
+    this.detach(this.producer);
     this.expectedExit.add(this.producer);
     this.producer.kill("SIGTERM");
     this.producer = null;
@@ -114,16 +125,22 @@ export class Streamer extends EventEmitter {
 
   /** End the current broadcast and start a new one, resuming the same video. */
   async restart(reason: string, gapSec = this.getSettings().output.restartGapSec): Promise<void> {
-    if (!this.wantRunning) return;
-    this.log.info(`Restarting broadcast: ${reason}`);
-    this.emit("restart", reason);
-    const resume = this.now && !this.now.isStinger ? { item: this.now.item, seekSec: this.positionSec } : null;
-    this.killAll();
-    this.setState("restarting");
-    const gap = Math.max(0, gapSec) * 1000;
-    await new Promise((r) => setTimeout(r, gap));
-    if (!this.wantRunning) return;
-    await this.startSession(resume);
+    // One restart at a time: a timer and a settings change landing together must not start two relays.
+    if (!this.wantRunning || this.restarting) return;
+    this.restarting = true;
+    try {
+      this.log.info(`Restarting broadcast: ${reason}`);
+      this.emit("restart", reason);
+      const resume = this.now && !this.now.isStinger ? { item: this.now.item, seekSec: this.positionSec } : null;
+      this.killAll();
+      this.setState("restarting");
+      const gap = Math.max(0, gapSec) * 1000;
+      await new Promise((r) => setTimeout(r, gap));
+      if (!this.wantRunning) return;
+      await this.startSession(resume);
+    } finally {
+      this.restarting = false;
+    }
   }
 
   private setState(s: StreamState): void {
@@ -135,14 +152,20 @@ export class Streamer extends EventEmitter {
   private tick(): void {
     if (!this.wantRunning) return;
     const restartAt = this.nextRestartAt;
-    if (restartAt && Date.now() >= restartAt && this.state === "on-air") {
+    if (restartAt && Date.now() >= restartAt && this.state === "on-air" && !this.restarting) {
       void this.restart("scheduled restart before the platform time limit");
       return;
     }
     if (this.now && !this.now.isStinger) this.playlist.savePosition(this.now.item.id, this.positionSec);
   }
 
+  /** Stop a producer's output reaching the relay at once, so two videos never mix in the outgoing stream. */
+  private detach(producer: ChildProcess | null): void {
+    if (producer?.stdout && this.relay?.stdin) producer.stdout.unpipe(this.relay.stdin);
+  }
+
   private killAll(): void {
+    this.detach(this.producer);
     for (const p of [this.producer, this.relay]) {
       if (p && p.exitCode === null) {
         this.expectedExit.add(p);
@@ -155,7 +178,9 @@ export class Streamer extends EventEmitter {
   }
 
   private async startSession(resume: { item: LibraryItem; seekSec: number } | null): Promise<void> {
+    if (this.relay || this.producer) this.killAll();
     this.setState("starting");
+    this.quickFails = 0;
     const dests = this.enabledDestinations();
     const tee = dests.map((d) => `[f=flv:onfail=ignore:flvflags=no_duration_filesize:bsfs/a=aac_adtstoasc]${teeEscape(destinationTarget(d))}`).join("|");
     const args = [
@@ -177,13 +202,13 @@ export class Streamer extends EventEmitter {
         const msg = line.trim();
         // Expected at every switch between videos; ffmpeg corrects them.
         if (!msg || /timestamp discontinuity|Packet corrupt|Non-monotonous DTS|out of order/.test(msg)) continue;
-        this.log.warn(`relay: ${msg}`);
+        this.log.warn(`relay: ${redactKeys(msg, dests)}`);
       }
     });
-    relay.on("error", (err) => this.fail(`Could not start ffmpeg: ${err.message}`));
+    relay.on("error", (err) => this.fail(`Could not start ffmpeg: ${err.message}`, relay));
     relay.on("exit", (code) => {
       if (this.expectedExit.has(relay)) return;
-      this.fail(`The outgoing stream stopped (ffmpeg exit ${code})`);
+      this.fail(`The outgoing stream stopped (ffmpeg exit ${code})`, relay);
     });
     this.log.info(`Broadcast started to ${dests.map((d) => d.name).join(", ")}`);
     this.emit("session", this.sessionStartedAt);
@@ -191,8 +216,11 @@ export class Streamer extends EventEmitter {
     else await this.playNext();
   }
 
-  private fail(message: string): void {
+  private fail(message: string, source?: ChildProcess): void {
     if (!this.wantRunning) return;
+    // A relay can report both "error" and "exit"; an old relay can report after a restart. Handle each failure once.
+    if (source && source !== this.relay) return;
+    if (source) this.expectedExit.add(source);
     this.lastError = message;
     this.log.error(message);
     this.emit("failure", message);
@@ -277,10 +305,20 @@ export class Streamer extends EventEmitter {
       if (code !== 0) {
         const reason = stderr.trim().split("\n").pop() || `ffmpeg exit ${code}`;
         this.log.warn(`Problem playing ${item.title}: ${reason}`);
-        if (ranSec < 5) this.library.markError(item.id, reason);
-      } else if (!isStinger) {
-        this.library.markPlayed(item.id);
+        if (ranSec < 5) {
+          this.quickFails++;
+          if (this.quickFails >= 3) {
+            // Several videos failing at once points at ffmpeg, the settings or the machine, not the files.
+            this.fail(`Several videos in a row failed to play: ${reason}`);
+            return;
+          }
+          this.library.markError(item.id, reason);
+        }
+      } else {
+        this.quickFails = 0;
+        if (!isStinger) this.library.markPlayed(item.id);
       }
+      if (ranSec >= 5) this.quickFails = 0;
       if (relay.exitCode === null) void this.playNext();
     });
 

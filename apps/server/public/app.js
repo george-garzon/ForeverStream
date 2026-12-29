@@ -150,6 +150,7 @@ $$(".tabs button").forEach((b) =>
     if (b.dataset.tab === "uploads") loadVods();
     if (b.dataset.tab === "team") loadTeam();
     if (b.dataset.tab === "channels") loadChannels();
+    if (b.dataset.tab === "clips") loadClips();
     if (b.dataset.tab === "account") renderAccount();
   }),
 );
@@ -630,6 +631,204 @@ async function renderAccount() {
   )) : [el("li", {}, "No email sign-ins for this login.")]));
 }
 
+/* ---------- Auto clips ---------- */
+let clipOverview = null;
+let clipFilter = "review";
+let camBox = null;
+
+const STATUS_TEXT = { rendering: "Rendering", review: "To review", approved: "Approved", posting: "Posting", posted: "Posted", rejected: "Rejected", failed: "Failed" };
+
+async function loadClips({ withSettings = true } = {}) {
+  let ov;
+  try {
+    ov = await api(ch("/api/clips/overview"));
+  } catch (err) {
+    $("#clips-on").hidden = true;
+    $("#clips-off").hidden = false;
+    $("#clips-off-text").textContent = err.message;
+    return;
+  }
+  clipOverview = ov;
+  $("#clips-off").hidden = true;
+  $("#clips-on").hidden = false;
+  $$("#clips-on [data-min-role]").forEach((n) => (n.hidden = !can(n.dataset.minRole)));
+  const t = ov.tools;
+  $("#clip-tools").textContent = `Captions ${t.captions ? "on" : "unavailable"} · webcam finder ${t.webcamDetect ? "on" : "unavailable"}`;
+  $("#clip-item").replaceChildren(...library.items.filter((i) => !i.error).map((i) => el("option", { value: i.id }, i.title)));
+  $("#clip-jobs").replaceChildren(...ov.jobs.slice(0, 6).map((j) =>
+    el("li", {}, `${j.kind === "scan" ? "Scan" : j.kind === "render" ? "Render" : "Post"}${j.title ? ` · ${j.title}` : ""}: ${j.status === "queued" ? "waiting" : j.status}${j.message ? ` · ${j.message}` : ""}`)));
+  if (withSettings) fillClipSettings();
+  await loadClipList();
+}
+
+async function loadClipList() {
+  const q = clipFilter ? `?status=${clipFilter}` : "";
+  const { clips } = await api(ch(`/api/clips/clips${q}`));
+  const visible = clips.filter((c) => c.status !== "deleted");
+  $("#clip-empty").hidden = visible.length > 0;
+  $("#clip-grid").replaceChildren(...visible.map(clipCard));
+}
+
+function clipCard(c) {
+  const media = ch(`/api/clips/clips/${c.id}`);
+  const ready = ["review", "approved", "posted", "posting", "rejected"].includes(c.status);
+  const title = el("input", { value: c.title || c.item_title || "", "aria-label": "Clip title", maxlength: "100", disabled: !can("editor") });
+  const act = async (path, body) => {
+    $("#clip-error").textContent = "";
+    try { await api(ch(`/api/clips/clips/${c.id}${path}`), { method: "POST", body }); await loadClips(); }
+    catch (err) { $("#clip-error").textContent = err.message; }
+  };
+  const yt = clipOverview?.settings.youtube;
+  const buttons = [];
+  if (can("editor")) {
+    if (c.status === "review" || c.status === "rejected") buttons.push(el("button", { class: "btn btn-sm btn-primary", onclick: () => act("/approve", { title: title.value }) }, "Approve"));
+    if (c.status === "review" || c.status === "approved") buttons.push(el("button", { class: "btn btn-sm", onclick: () => act("/reject", {}) }, "Reject"));
+    if (c.status === "approved" && yt?.enabled) buttons.push(el("button", { class: "btn btn-sm btn-primary", onclick: () => {
+      if (confirm(`Post "${title.value}" to YouTube as ${yt.privacy}?`)) act("/post", {});
+    } }, "Post to YouTube"));
+    if (ready && c.status !== "posted") {
+      buttons.push(el("button", { class: "btn btn-sm", title: "Start 5 seconds earlier", onclick: () => act("/trim", { startDelta: -5 }) }, "−5s start"));
+      buttons.push(el("button", { class: "btn btn-sm", title: "End 5 seconds later", onclick: () => act("/trim", { endDelta: 5 }) }, "+5s end"));
+    }
+  }
+  if (ready) buttons.push(el("a", { class: "btn btn-sm", href: `${media}.mp4`, download: `${(title.value || "clip").replace(/[^\w -]+/g, "")}.mp4` }, "Download"));
+  title.addEventListener("change", () => api(ch(`/api/clips/clips/${c.id}`), { method: "PUT", body: { title: title.value } }).catch(() => {}));
+  const len = Math.round(c.end - c.start);
+  return el("article", { class: "clip" },
+    ready ? el("video", { controls: true, preload: "none", poster: `${media}.jpg`, src: `${media}.mp4`, playsinline: true }) : el("div", { class: "placeholder" }, c.status === "failed" ? "Render failed" : "Rendering…"),
+    el("div", { class: "clip-body" },
+      el("span", { class: `badge ${c.status}` }, STATUS_TEXT[c.status] || c.status),
+      title,
+      el("div", { class: "meta" }, `${c.item_title || ""} · ${fmt(c.start)} to ${fmt(c.end)} (${len}s) · score ${Math.round((c.score || 0) * 100)}`),
+      c.reasons?.length ? el("ul", { class: "reasons" }, ...c.reasons.map((r) => el("li", {}, r))) : "",
+      c.youtube_id ? el("div", { class: "meta" }, `On YouTube: ${c.youtube_id}`) : "",
+      ...(c.notes || []).map((n) => el("div", { class: "meta" }, n)),
+      c.error ? el("div", { class: "error" }, c.error) : "",
+      el("div", { class: "actions-row" }, ...buttons),
+    ),
+  );
+}
+
+$$("[data-clip-filter]").forEach((b) => b.addEventListener("click", () => {
+  clipFilter = b.dataset.clipFilter;
+  $$("[data-clip-filter]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  loadClipList();
+}));
+
+$("#clip-scan").addEventListener("click", async () => {
+  try { await api(ch("/api/clips/scan"), { method: "POST", body: { itemIds: [$("#clip-item").value] } }); await loadClips(); }
+  catch (err) { $("#clip-error").textContent = err.message; }
+});
+$("#clip-scan-all").addEventListener("click", async () => {
+  if (!confirm("Scan every video in this channel? Big libraries take a while and use CPU.")) return;
+  try { await api(ch("/api/clips/scan"), { method: "POST", body: { all: true } }); await loadClips(); }
+  catch (err) { $("#clip-error").textContent = err.message; }
+});
+
+function fillClipSettings() {
+  const s = clipOverview.settings;
+  const presetSel = $("#clip-preset");
+  presetSel.replaceChildren(...Object.entries(clipOverview.presets).map(([k, p]) => el("option", { value: k }, p.label)));
+  $("#clip-template").replaceChildren(...Object.entries(clipOverview.layouts).map(([k, label]) => el("option", { value: k }, label)));
+  for (const input of $$("#clip-settings [name]")) {
+    const v = getPath(s, input.name);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = v ?? "";
+  }
+  showPresetHint();
+  camBox = s.layout.webcam;
+  $("#cam-text").textContent = camBox ? "Webcam area set." : "No webcam area yet.";
+  drawCamBox();
+}
+function showPresetHint() {
+  const p = clipOverview.presets[$("#clip-preset").value];
+  if (!p) return;
+  $("#clip-preset-hint").textContent = `Chat ${p.chatSpike}x, volume ${p.loudLU == null ? "off" : `+${p.loudLU} LU`}, ${p.minLen} to ${p.maxLen}s clips, ${p.leadIn}s lead-in`;
+}
+$("#clip-preset").addEventListener("change", showPresetHint);
+
+$("#clip-settings").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = { overrides: {}, layout: { webcam: camBox } };
+  for (const input of $$("#clip-settings [name]")) {
+    let v = input.type === "checkbox" ? input.checked : input.type === "number" || input.type === "range" ? (input.value === "" ? null : Number(input.value)) : input.value;
+    if (input.name.startsWith("overrides.")) {
+      if (v !== null) patch.overrides[input.name.slice(10)] = v;
+      continue;
+    }
+    setPath(patch, input.name, v);
+  }
+  try {
+    clipOverview.settings = await api(ch("/api/clips/settings"), { method: "PUT", body: patch });
+    fillClipSettings();
+    $("#clip-saved").textContent = "Saved.";
+  } catch (err) {
+    $("#clip-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#clip-saved").textContent = ""), 3000);
+});
+
+/* Webcam box: drag on the frame. Stored as 0-1 fractions of the frame. */
+function drawCamBox() {
+  const box = $("#cam-box");
+  box.hidden = !camBox || $("#frame-wrap").hidden;
+  if (!camBox) return;
+  box.style.left = `${camBox.x * 100}%`;
+  box.style.top = `${camBox.y * 100}%`;
+  box.style.width = `${camBox.w * 100}%`;
+  box.style.height = `${camBox.h * 100}%`;
+}
+$("#frame-load").addEventListener("click", async () => {
+  $("#cam-text").textContent = "Loading a frame…";
+  try {
+    await api(ch("/api/clips/frame"), { method: "POST", body: { itemId: $("#clip-item").value, t: Number($("#frame-time").value) } });
+    $("#frame-img").src = `${ch("/api/clips/frame.jpg")}?v=${Date.now()}`;
+    $("#frame-wrap").hidden = false;
+    $("#cam-text").textContent = "Drag across your webcam, then save.";
+    drawCamBox();
+  } catch (err) {
+    $("#cam-text").textContent = err.message;
+  }
+});
+$("#cam-detect").addEventListener("click", async () => {
+  $("#cam-text").textContent = "Looking for a face…";
+  try {
+    const r = await api(ch("/api/clips/detect-webcam"), { method: "POST", body: { itemId: $("#clip-item").value } });
+    camBox = r.webcam;
+    $("#cam-text").textContent = "Found it. Check the box, adjust it if needed, then save.";
+    if ($("#frame-wrap").hidden) $("#frame-load").click();
+    drawCamBox();
+  } catch (err) {
+    $("#cam-text").textContent = err.message;
+  }
+});
+$("#cam-clear").addEventListener("click", () => { camBox = null; drawCamBox(); $("#cam-text").textContent = "Cleared. Save to use the blurred layout."; });
+{
+  const wrap = $("#frame-wrap");
+  let startPt = null;
+  const pt = (e) => {
+    const r = wrap.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  };
+  wrap.addEventListener("pointerdown", (e) => { startPt = pt(e); wrap.setPointerCapture(e.pointerId); });
+  wrap.addEventListener("pointermove", (e) => {
+    if (!startPt) return;
+    const p = pt(e);
+    camBox = { x: Math.min(startPt.x, p.x), y: Math.min(startPt.y, p.y), w: Math.abs(p.x - startPt.x), h: Math.abs(p.y - startPt.y) };
+    drawCamBox();
+  });
+  wrap.addEventListener("pointerup", () => {
+    startPt = null;
+    if (camBox && (camBox.w < 0.03 || camBox.h < 0.03)) camBox = null;
+    drawCamBox();
+    $("#cam-text").textContent = camBox ? "Webcam area drawn. Save to keep it." : "Drag a bigger box.";
+  });
+}
+setInterval(() => {
+  const open = $(".tabs button[aria-selected=true]")?.dataset.tab;
+  if (open === "clips" && clipOverview && clipOverview.jobs.some((j) => j.status === "queued" || j.status === "running")) loadClips({ withSettings: false }).catch(() => {});
+}, 5000);
+
 /* ---------- Boot ---------- */
 async function loadChannels() {
   ({ channels } = await api("/api/channels"));
@@ -671,6 +870,7 @@ async function loadChannelData() {
   await Promise.all([loadStatus(), loadLibrary()]);
   const open = $(".tabs button[aria-selected=true]")?.dataset.tab;
   if (open === "analytics") loadAnalytics();
+  if (open === "clips") loadClips();
 }
 
 function renderChannelAdmin() {

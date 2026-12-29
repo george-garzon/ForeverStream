@@ -138,6 +138,7 @@
     if (p === "/api/library") return json({ items, queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));
     if (p === "/api/users") return method === "GET" ? json({ users }) : json({ error: "Adding people is off in the demo." }, 400);
+    if (p.startsWith("/api/clips")) return json({ error: "Auto clips needs its own service, so it isn't in this demo." }, 503);
     if (p === "/api/logs") return json({ logs: [
       { at: iso(31 * H), level: "info", scope: "stream", message: "Broadcast started to Twitch, YouTube" },
       { at: iso(2 * H), level: "info", scope: "stream", message: `Now playing: ${items[7].title}` },

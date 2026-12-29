@@ -150,6 +150,22 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
       </ol>
       <p>Files are saved as <code className="inline">&lt;prefix&gt;&lt;channel&gt;/&lt;date&gt;-&lt;id&gt;.mp4</code>. Large files go up in 64 MB parts.</p>
 
+      <h2 id="clips">Auto clips (preview)</h2>
+      <p>
+        An optional worker finds moments in a channel&apos;s past streams from volume spikes and, when a chat log sits next to the video, chat
+        spikes. It renders them as vertical clips with your webcam on top and the stream below, and puts them in a review queue on the Clips tab.
+        Approved clips can be posted to YouTube Shorts with your own Google OAuth app. Posting is off until you turn it on.
+      </p>
+      <pre className="code">{`# apps/server/.env
+CLIPPER_URL=http://clipper:8090
+CLIPPER_TOKEN=a-long-random-string
+
+docker compose --profile clips up -d --build`}</pre>
+      <p>
+        The YouTube setup steps, chat log formats and licence notes are in <code className="inline">apps/clipper/README.md</code>. This is an
+        early version: tune the presets on your own streams before you trust its picks.
+      </p>
+
       <h2>Settings reference</h2>
       <table>
         <thead><tr><th>Setting</th><th>What it does</th></tr></thead>

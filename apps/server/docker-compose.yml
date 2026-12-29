@@ -16,6 +16,25 @@ services:
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Auto clips (optional): set CLIPPER_URL=http://clipper:8090 and a CLIPPER_TOKEN, then start with --profile clips
+      CLIPPER_URL: ${CLIPPER_URL:-}
+      CLIPPER_TOKEN: ${CLIPPER_TOKEN:-}
     volumes:
       - ./data:/data
       - ./media:/media
+
+  # Auto clips worker. Off unless you run: docker compose --profile clips up -d --build
+  clipper:
+    build: ../clipper
+    container_name: foreverstream-clipper
+    profiles: ["clips"]
+    restart: unless-stopped
+    environment:
+      CLIPPER_TOKEN: ${CLIPPER_TOKEN:-}
+      WHISPER_MODEL: ${WHISPER_MODEL:-small}
+    # Rendering is heavy. Cap it so the 24/7 stream keeps enough CPU.
+    cpus: ${CLIPPER_CPUS:-2}
+    volumes:
+      - ./media:/media:ro
+      - ./clipper-data:/data
+      - ./clips:/clips

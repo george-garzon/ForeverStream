@@ -4,6 +4,7 @@ import path from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import type { Channel, ChannelManager } from "./channels.js";
+import { clipper } from "./clipper.js";
 import type { Env } from "./config.js";
 import { logger, recentLogs } from "./log.js";
 import type { Mailer } from "./mailer.js";
@@ -104,6 +105,7 @@ function sessionCookie(req: IncomingMessage, value: string, maxAgeSec: number): 
 const verifyLog = new Map<string, number[]>();
 function tooManyVerifies(ip: string): boolean {
   const now = Date.now();
+  if (verifyLog.size > 5000) for (const [k, t] of verifyLog) if (!t.some((x) => now - x < 3600_000)) verifyLog.delete(k);
   const recent = (verifyLog.get(ip) ?? []).filter((t) => now - t < 3600_000);
   recent.push(now);
   verifyLog.set(ip, recent);
@@ -310,6 +312,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
         throw new HttpError(409, (err as Error).message);
       }
     }
+    if (rest === "/clips" || rest.startsWith("/clips/")) return clipsRoute(ch, auth, need, req, res, url, rest.slice("/clips".length));
     return channelRoute(ch, need, req, res, url, "/api" + rest);
   }
   throw new HttpError(404, "Not found");
@@ -318,6 +321,41 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
 let portsOf: (ch: Channel) => number[] = () => [];
 function channelsPorts(ch: Channel): number[] {
   return portsOf(ch);
+}
+
+/** Auto clips: checks the role, adds what the clipper needs to know about the channel's videos, then forwards. */
+async function clipsRoute(ch: Channel, auth: Auth, need: (r: Role) => void, req: IncomingMessage, res: ServerResponse, url: URL, sub: string): Promise<void> {
+  const method = req.method ?? "GET";
+  if (!clipper.configured) throw new HttpError(503, "Auto clips isn't set up on this server. See the self-host guide.");
+  if (method !== "GET") need("editor");
+  const base = `/channels/${ch.meta.id}`;
+  if (method === "GET" && /^\/clips\/[a-f0-9]{12}\.(mp4|jpg)$/.test(sub)) return clipper.pipe(req, res, base + sub);
+  if (method === "GET" && sub === "/frame.jpg") return clipper.pipe(req, res, base + sub);
+
+  const itemInfo = (id: unknown) => {
+    const item = ch.library.get(String(id));
+    if (!item) throw new HttpError(404, "No such video in this channel's library");
+    return { id: item.id, title: item.title, path: ch.library.inputFor(item), durationSec: item.durationSec };
+  };
+  let body: any = method === "GET" || method === "DELETE" ? undefined : await readJson(req);
+  if (sub === "/scan" && method === "POST") {
+    const ids: unknown[] = body.all ? ch.library.playable().map((i) => i.id) : Array.isArray(body.itemIds) ? body.itemIds : [];
+    body = { items: ids.map(itemInfo) };
+  } else if ((sub === "/frame" || sub === "/detect-webcam") && method === "POST") {
+    const info = itemInfo(body.itemId);
+    body = { path: info.path, durationSec: info.durationSec, t: Number(body.t) || 60 };
+  } else if (/\/approve$|\/reject$/.test(sub)) {
+    body = { ...body, by: auth.user?.email ?? "admin token" };
+  } else if (/\/post$/.test(sub)) {
+    body = { channelName: ch.meta.name, watchUrl: ch.settings.settings.watchUrl };
+  }
+  const path = base + sub + (url.search || "");
+  try {
+    const { status, data } = await clipper.json(method, path, body);
+    return send(res, status, data);
+  } catch (err) {
+    throw new HttpError(502, `Couldn't reach the clipper: ${(err as Error).message}`);
+  }
 }
 
 /** Routes for one channel. `p` is the path with /api/channels/:id replaced by /api. */
@@ -369,7 +407,11 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
   if (p === "/api/settings") {
     if (method === "GET") return send(res, 200, settings.redacted());
     if (method === "PUT") {
-      settings.update(await readJson(req));
+      try {
+        settings.update(await readJson(req));
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
       return send(res, 200, settings.redacted());
     }
   }
@@ -399,17 +441,18 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
   if (itemMatch) {
     const id = itemMatch[1];
     if (method === "PATCH") {
-      try {
-        const item = library.update(id, await readJson(req));
-        playlist.rebuild();
-        return send(res, 200, item);
-      } catch {
-        throw new HttpError(404, "Not found");
-      }
+      const body = await readJson(req);
+      const before = library.get(id);
+      if (!before) throw new HttpError(404, "Not found");
+      const wasPlayable = before.enabled && !before.error;
+      const item = library.update(id, body);
+      // Renaming must not send the playlist back to the start.
+      if (wasPlayable !== (item.enabled && !item.error) || typeof body.originalDate === "string") playlist.rebuild(streamer.now?.item.id);
+      return send(res, 200, item);
     }
     if (method === "DELETE") {
       if (!library.remove(id)) throw new HttpError(404, "Not found");
-      playlist.rebuild();
+      playlist.rebuild(streamer.now?.item.id);
       return send(res, 200, { ok: true });
     }
   }
