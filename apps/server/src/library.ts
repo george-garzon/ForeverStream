@@ -111,7 +111,8 @@ export class Library {
 
   private walk(dir: string, out: string[] = []): string[] {
     for (const name of readdirSync(dir)) {
-      if (name.startsWith(".")) continue;
+      // Hidden folders hold recordings in progress; the inbox holds files waiting to be processed.
+      if (name.startsWith(".") || name === "inbox") continue;
       const full = path.join(dir, name);
       const st = statSync(full);
       if (st.isDirectory()) this.walk(full, out);

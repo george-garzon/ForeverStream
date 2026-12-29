@@ -8,6 +8,7 @@ import { Library } from "./library.js";
 import { logger } from "./log.js";
 import { Playlist } from "./playlist.js";
 import { Streamer } from "./streamer.js";
+import { VodManager } from "./vod/vod.js";
 
 const log = logger("channels");
 
@@ -27,6 +28,7 @@ export class Channel {
   streamer: Streamer;
   analytics: Analytics;
   community: Community;
+  vod: VodManager;
   dataDir: string;
   mediaDir: string;
 
@@ -44,6 +46,7 @@ export class Channel {
     this.streamer = new Streamer(chEnv, this.library, this.playlist, () => this.settings.settings, `stream:${tag}`);
     this.analytics = new Analytics(this.dataDir);
     this.community = new Community(() => this.settings.settings, this.streamer, this.playlist, this.analytics, `community:${tag}`);
+    this.vod = new VodManager(env, this.dataDir, this.mediaDir, meta.slug, this.library, () => this.settings.settings);
 
     this.settings.onChange((next, prev) => {
       this.community.configure();
@@ -60,6 +63,7 @@ export class Channel {
   async init(): Promise<void> {
     await this.library.scan();
     this.community.configure();
+    this.vod.start();
     if (this.settings.settings.autoStart) {
       this.streamer.start().catch((err) => log.warn(`${this.meta.slug}: auto start skipped: ${(err as Error).message}`));
     }
@@ -74,6 +78,7 @@ export class Channel {
 
   shutdown(): void {
     this.streamer.stop();
+    this.vod.shutdown();
     this.analytics.close();
     this.community.close();
   }

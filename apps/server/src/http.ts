@@ -315,10 +315,44 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
   throw new HttpError(404, "Not found");
 }
 
+let portsOf: (ch: Channel) => number[] = () => [];
+function channelsPorts(ch: Channel): number[] {
+  return portsOf(ch);
+}
+
 /** Routes for one channel. `p` is the path with /api/channels/:id replaced by /api. */
 async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingMessage, res: ServerResponse, url: URL, p: string): Promise<void> {
   const { settings, library, playlist, streamer, analytics } = ch;
   const method = req.method ?? "GET";
+
+  // ---------- VOD uploader ----------
+  if (p === "/api/vods" && method === "GET") {
+    const editor = (() => { try { need("editor"); return true; } catch { return false; } })();
+    return send(res, 200, {
+      history: ch.vod.history,
+      live: ch.vod.live,
+      settings: editor ? ch.vod.redacted() : null,
+      obsUrl: editor ? ch.vod.obsUrl(String(req.headers.host ?? "your-server").replace(/:\d+$/, "")) : null,
+      ports: channelsPorts(ch),
+    });
+  }
+  if (p === "/api/vods/settings" && method === "PUT") {
+    need("editor");
+    try {
+      return send(res, 200, ch.vod.update(await readJson(req)));
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+  }
+  const vodRetry = /^\/api\/vods\/([a-f0-9]{8})\/retry$/.exec(p);
+  if (vodRetry && method === "POST") {
+    need("editor");
+    try {
+      return send(res, 200, ch.vod.retry(vodRetry[1]));
+    } catch (err) {
+      throw new HttpError(409, (err as Error).message);
+    }
+  }
 
   // ---------- Analytics ----------
   if (p === "/api/analytics" && method === "GET") {
@@ -437,6 +471,8 @@ function serveStatic(res: ServerResponse, pathname: string): boolean {
 }
 
 export function startHttp(ctx: Ctx): http.Server {
+  // SRT ports other channels already use, so the dashboard can warn about clashes.
+  portsOf = (ch) => ctx.channels.channels.filter((c) => c !== ch && c.vod.settings.enabled).map((c) => c.vod.settings.ingest.port);
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     try {
