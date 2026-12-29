@@ -16,6 +16,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 - Plays a library of your videos (media folder, direct links, or YouTube and Twitch imports via yt-dlp) in order, newest first, shuffle or smart shuffle, forever.
 - Sends one encode to several RTMP destinations at once (Twitch, YouTube, Kick, any RTMP server) without dropping the connection between videos.
 - Starts a new broadcast before Twitch's 48-hour limit and resumes the same video. Retries on failures and resumes after a server restart.
+- On air: relay your live stream when you're on and go back to the loop after, schedule blocks that play one folder at set times, and FFmpeg overlays (now playing, countdown to your next live stream, a sponsor image).
 - Optional stinger clip between videos, a rerun label in the stream title, and title updates per video on Twitch.
 - Twitch chat bot (`!now`, `!next`, `!live`, `!vote`, `!skip` for mods), chat voting on the next video, and go-live alerts in chat and Discord when your main channel starts.
 - VOD uploader: records your own stream from OBS over SRT (with a passphrase) using FFmpeg, relays it on to Twitch or Kick, then makes an MP4 (copied without re-encoding, or normalized to 1080p30) and sends it to YouTube with a playlist (private by default), S3-compatible storage and the 24/7 library. Setup steps are in the self-host guide under "Record and upload your streams".

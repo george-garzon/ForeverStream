@@ -7,6 +7,7 @@ import { Community } from "./community.js";
 import { SettingsStore, type Env } from "./config.js";
 import { Library } from "./library.js";
 import { logger } from "./log.js";
+import { OnAir } from "./onair.js";
 import { Playlist } from "./playlist.js";
 import { Streamer } from "./streamer.js";
 import { VodManager } from "./vod/vod.js";
@@ -30,6 +31,7 @@ export class Channel {
   analytics: Analytics;
   community: Community;
   vod: VodManager;
+  onair: OnAir;
   dataDir: string;
   mediaDir: string;
 
@@ -48,6 +50,7 @@ export class Channel {
     this.analytics = new Analytics(this.dataDir);
     this.community = new Community(() => this.settings.settings, this.streamer, this.playlist, this.analytics, `community:${tag}`);
     this.vod = new VodManager(env, this.dataDir, this.mediaDir, meta.slug, this.library, () => this.settings.settings);
+    this.onair = new OnAir(chEnv, this.dataDir, this.mediaDir, this.library, this.playlist, this.streamer, this.vod, () => this.settings.settings, `onair:${tag}`);
 
     this.settings.onChange((next, prev) => {
       this.community.configure();
@@ -56,11 +59,12 @@ export class Channel {
       const outputChanged = JSON.stringify({ ...next.output, restartAfterHours: 0 }) !== JSON.stringify({ ...prev.output, restartAfterHours: 0 });
       if ((destsChanged || outputChanged) && this.streamer.state !== "stopped") void this.streamer.restart("output settings changed", 2);
     });
-    this.streamer.on("item", (now: { isStinger: boolean }) => !now.isStinger && this.analytics.count("plays"));
+    this.streamer.on("item", (now: { isStinger: boolean; isLive?: boolean }) => !now.isStinger && !now.isLive && this.analytics.count("plays"));
     if (clipper.configured) {
       this.community.onClip = async (user) => {
         const now = this.streamer.now;
         if (!now) return;
+        if (now.isLive) throw new Error("Clips of the live relay aren't supported yet");
         const { status, data } = await clipper.json("POST", `/channels/${meta.id}/marker`, {
           itemId: now.item.id, title: now.item.title, path: this.library.inputFor(now.item),
           t: Math.floor(this.streamer.positionSec), reason: `!clip from ${user}`,
@@ -75,6 +79,7 @@ export class Channel {
   async init(): Promise<void> {
     await this.library.scan();
     this.community.configure();
+    this.onair.start();
     this.vod.start();
     if (this.settings.settings.autoStart) {
       this.streamer.start().catch((err) => log.warn(`${this.meta.slug}: auto start skipped: ${(err as Error).message}`));
@@ -84,13 +89,14 @@ export class Channel {
   tick(): void {
     if (this.streamer.state === "on-air") {
       const now = this.streamer.now;
-      this.analytics.onAir(10, now && !now.isStinger ? now.item.id : null);
+      this.analytics.onAir(10, now && !now.isStinger && !now.isLive ? now.item.id : null);
     }
   }
 
   shutdown(): void {
     this.streamer.stop();
     this.vod.shutdown();
+    this.onair.stop();
     this.analytics.close();
     this.community.close();
   }

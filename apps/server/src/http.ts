@@ -142,6 +142,7 @@ export function publicStatus(ch: Channel) {
           id: now.item.id,
           title: now.item.title,
           isStinger: now.isStinger,
+          isLive: !!now.isLive,
           positionSec: Math.floor(streamer.positionSec),
           durationSec: now.item.durationSec,
           originalDate: now.item.originalDate,
@@ -394,6 +395,30 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
       return send(res, 200, ch.vod.retry(vodRetry[1]));
     } catch (err) {
       throw new HttpError(409, (err as Error).message);
+    }
+  }
+
+  // ---------- On air: live relay, schedule, overlays ----------
+  if (p === "/api/onair") {
+    need("editor");
+    if (method === "PUT") {
+      try {
+        ch.onair.update(await readJson(req));
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+    }
+    if (method === "GET" || method === "PUT") {
+      return send(res, 200, {
+        settings: ch.onair.settings,
+        images: ch.onair.images(),
+        block: ch.onair.block,
+        live: streamer.isLive,
+        fontFound: ch.onair.fontFound,
+        copyMode: settings.settings.output.quality === "copy",
+        recorderOn: ch.vod.settings.enabled,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
     }
   }
 

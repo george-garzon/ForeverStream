@@ -151,6 +151,34 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
       </ol>
       <p>Files are saved as <code className="inline">&lt;prefix&gt;&lt;channel&gt;/&lt;date&gt;-&lt;id&gt;.mp4</code>. Large files go up in 64 MB parts.</p>
 
+      <h2 id="onair">7. Live relay, schedule and overlays (optional)</h2>
+      <p>The <em>On air</em> tab controls what the channel shows besides the loop. Editors and owners can change it.</p>
+      <h3>Live relay</h3>
+      <p>
+        When you go live, the channel plays your live stream instead of the loop. When you stop, it picks the loop up where it
+        left off. There are two ways to feed it:
+      </p>
+      <ul>
+        <li><strong>From OBS (best):</strong> stream to the SRT address on the Uploads tab with recording on. The server passes a copy straight to the 24/7 channel and switches within a few seconds.</li>
+        <li><strong>From your channel link:</strong> paste your live page, such as <code className="inline">https://www.twitch.tv/yourname</code>. The server asks yt-dlp every so often whether you&apos;re live, so the switch can take up to the check interval. Pulling your own stream back from a platform this way may go against its terms.</li>
+      </ul>
+      <h3>Schedule</h3>
+      <p>
+        A block picks days, a start and end time, a folder inside the channel&apos;s media folder and an order. During a
+        block, only videos in that folder play, for example <code className="inline">highlights</code> in the evening and
+        everything overnight. A block that ends before it starts runs past midnight. Times use the server&apos;s time zone,
+        set with <code className="inline">TZ</code>. The block takes over after the current video, or straight away if you
+        tick <em>Switch right at the start time</em>. Videos you queue and chat votes still come first.
+      </p>
+      <h3>Overlays</h3>
+      <p>
+        FFmpeg draws them on the video as it plays, so they need a Quality other than <em>Send files as they are</em>.
+        You can show what&apos;s playing, a countdown to your next live stream (weekly times like <code className="inline">Mon 19:00</code>
+        or one-off dates), and an image such as a sponsor. Put images in <code className="inline">media/&lt;channel&gt;/overlays</code>.
+        The image shows at the start of each video and then every few minutes, for as long as you set. Text overlays need a
+        font: the Docker image includes one, and elsewhere you can set <code className="inline">OVERLAY_FONT</code> to a .ttf file.
+      </p>
+
       <h2 id="clips">Auto clips (preview)</h2>
       <p>
         An optional worker finds moments in a channel&apos;s past streams from volume spikes and, when a chat log sits next to the video, chat
