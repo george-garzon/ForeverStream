@@ -1,0 +1,50 @@
+import type { ChatLine } from "./components/TwitchChat";
+
+/** Invented viewers for the hero demo. */
+export const heroChat: ChatLine[] = [
+  { user: "pixelfern", text: "wait this is a rerun?? 💀", badges: ["sub"] },
+  { user: "m0thlamp", text: "THE FLASH 😂😂😂" },
+  { user: "quietkeys", text: "his teammates are so patient" },
+  { user: "sunnyside_", text: "LUL", badges: ["vip"] },
+  { user: "driftwood", text: "!now" },
+  { user: "ForeverBot", text: "Now playing: the CS:GO teammate clip. This is a rerun 🔁", badges: ["mod", "bot"] },
+  { user: "noodle_tv", text: "not the smoke 😭" },
+  { user: "gr4vyboat", text: "I have seen this 40 times and I still laugh", badges: ["sub"] },
+  { user: "lunarpatch", text: "W rerun" },
+  { user: "okaykestrel", text: "W" },
+  { user: "teacupz", text: "W 🔥", badges: ["sub"] },
+  { user: "bytebadger", text: "hello from australia, it is 4pm here ☀️" },
+  { user: "hexhazel", text: "the confidence is what gets me 😂" },
+  { user: "m0thlamp", text: "KEKW" },
+  { user: "papercrane99", text: "KEKW" },
+  { user: "slowrunner", text: "who is on at 4am with me 👋" },
+  { user: "pixelfern", text: "me 🙋", badges: ["sub"] },
+  { user: "marblecat", text: "be nice in chat please 💜", badges: ["mod"] },
+  { user: "driftwood", text: "!next" },
+  { user: "ForeverBot", text: "Up next: Community games, March. Starts in 1h 55m.", badges: ["mod", "bot"] },
+  { user: "zestyradish", text: "community games was peak" },
+  { user: "noodle_tv", text: "that crosshair placement 💀💀" },
+  { user: "teacupz", text: "he looks so calm doing it", badges: ["sub"] },
+  { user: "gr4vyboat", text: "clip it", badges: ["sub"] },
+  { user: "okaykestrel", text: "it IS a clip 😭" },
+  { user: "lunarpatch", text: "LOOOOL" },
+  { user: "sunnyside_", text: "falling asleep to this, gn chat 😴", badges: ["vip"] },
+  { user: "hexhazel", text: "gn 💜" },
+  { user: "papercrane99", text: "gn!!" },
+  { user: "bytebadger", text: "best channel to leave on in the background" },
+];
+
+/** The alerts and chat section: each bot feature, shown as a conversation. */
+export const alertsChat: ChatLine[] = [
+  { user: "quietkeys", text: "!now" },
+  { user: "ForeverBot", text: "Now playing: Building a cozy base (from Feb 2). 41 minutes left.", badges: ["mod", "bot"] },
+  { user: "teacupz", text: "love this one 💜", badges: ["sub"] },
+  { user: "quietkeys", text: "!vote 2" },
+  { user: "ForeverBot", text: "Vote counted. Option 2 leads with 7 votes.", badges: ["mod", "bot"] },
+  { user: "gr4vyboat", text: "option 2 gang 🔥", badges: ["sub"] },
+  { user: "ForeverBot", text: "🔴 The main channel is live right now: Late night ranked. Jump over and say hi.", badges: ["mod", "bot"], announce: true },
+  { user: "sunnyside_", text: "omw 🏃", badges: ["vip"] },
+  { user: "driftwood", text: "!live" },
+  { user: "ForeverBot", text: "Live now for 6 minutes. Link pinned above.", badges: ["mod", "bot"] },
+  { user: "marblecat", text: "see everyone over there 👋", badges: ["mod"] },
+];

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IconServer } from "../components/Icons";
+import { SectionLabel } from "../components/SectionLabel";
 import { REPO_URL } from "../site";
 
 export const metadata: Metadata = {
@@ -13,10 +14,10 @@ function Code({ children }: { children: string }) {
 
 export default function SelfHost() {
   return (
-    <article className="doc">
-      <span className="chip"><span className="chip-icon"><IconServer width={12} height={12} /></span>Self-host guide</span>
+    <article className="doc tone-blue">
+      <SectionLabel icon={<IconServer />}>Self-host guide</SectionLabel>
       <h1>Run ForeverStream on your own machine.</h1>
-      <p className="lede" style={{ marginLeft: 0 }}>
+      <p className="lede">
         One container plays your library around the clock, sends it to every platform you add, and serves the dashboard and the status feed the
         extension reads.
       </p>
