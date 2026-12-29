@@ -499,7 +499,23 @@ code.inline { font-family: var(--mono); font-size: 0.875em; padding: 2px 6px; bo
 /* ---------- Feature guides (/docs): a sidebar beside a .doc article ---------- */
 .docs { display: grid; grid-template-columns: 220px minmax(0, 800px); justify-content: center; gap: 0 56px; padding: 0 20px; }
 .docs .doc { width: 100%; margin: 0; padding-right: 0; padding-left: 0; }
-.docs-nav { position: sticky; top: 92px; align-self: start; max-height: calc(100vh - 108px); margin-top: 88px; padding-bottom: 24px; overflow-y: auto; font-size: 14px; }
+.docs-side { position: sticky; top: 92px; z-index: 5; align-self: start; display: flex; flex-direction: column; max-height: calc(100vh - 108px); margin-top: 88px; }
+.docs-nav { min-height: 0; padding-bottom: 24px; overflow-y: auto; font-size: 14px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.docs-search { position: relative; flex: none; margin-bottom: 24px; }
+.docs-search > svg { position: absolute; top: 11px; left: 12px; width: 18px; height: 18px; color: var(--ink-3); pointer-events: none; }
+.docs-search input { display: block; width: 100%; height: 40px; padding: 0 12px 0 38px; border: 1px solid light-dark(#8b97a6, #6b7686); border-radius: 10px; background: var(--surface); color: var(--ink); font: 400 14px/20px var(--sans); appearance: none; }
+.docs-search input::placeholder { color: var(--ink-3); opacity: 1; }
+.docs-search input:focus-visible { border-radius: 10px; }
+.docs-search kbd { position: absolute; top: 10px; right: 10px; min-width: 20px; border-radius: 6px; background: var(--chip); color: var(--ink-2); font: 500 12px/20px var(--sans); text-align: center; pointer-events: none; }
+.docs-hits { position: absolute; top: calc(100% + 8px); left: 0; width: min(460px, calc(100vw - 40px)); max-height: min(520px, calc(100vh - 170px)); padding: 6px; overflow-y: auto; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--lift); }
+.docs-hits a { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 1.5; color: var(--ink-2); text-decoration: none; overflow-wrap: anywhere; }
+.docs-hits [aria-selected="true"] { background: var(--panel); }
+.docs-hits small { font-size: 13px; color: var(--ink-3); }
+.docs-hits strong { font-weight: 500; font-size: 15px; color: var(--ink); }
+.docs-hits mark { border-radius: 3px; background: var(--tone-wash); color: var(--tone-ink); }
+.docs-hits [aria-selected="true"] mark { background: none; text-decoration: underline; text-underline-offset: 3px; }
+.docs-hits p { margin: 0; padding: 10px 12px; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
 .docs-nav p { margin: 0 0 8px; padding: 0 12px; font-weight: 500; color: var(--ink); }
 .docs-nav ul { list-style: none; margin: 0 0 24px; padding: 0; }
 .docs-nav a { display: block; padding: 7px 12px; border-radius: 10px; color: var(--ink-2); text-decoration: none; transition: background 150ms var(--ease), color 150ms var(--ease); }
@@ -761,7 +777,11 @@ body:has(.not-found, .auth, .dash) :is(.nav-wrap, .footer) { display: none; }
   .ch-covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ch-videos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .docs { grid-template-columns: minmax(0, 1fr); }
-  .docs-nav { position: static; max-height: none; margin-top: 32px; padding-bottom: 0; }
+  .docs-side { position: relative; top: 0; max-height: none; margin-top: 32px; }
+  .docs-nav { padding-bottom: 0; }
+  .docs-search { margin-bottom: 16px; }
+  .docs-search input { font-size: 16px; }
+  .docs-hits { width: 100%; }
   .docs-nav p { display: none; }
   .docs-nav ul { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 4px; }
   .docs .doc { padding-top: 40px; }

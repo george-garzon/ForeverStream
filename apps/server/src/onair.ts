@@ -362,8 +362,9 @@ export class OnAir {
       return this.vod?.live && this.vod.live.bytes > 0 ? { input: `udp://127.0.0.1:${this.liveFeedPort}?timeout=5000000&overrun_nonfatal=1&fifo_size=1000000`, realtime: false } : null;
     }
     if (!l.link) return null;
+    // is_live: a link to an ordinary video or past broadcast prints nothing, so it never interrupts the loop.
     const res = await new Promise<{ code: number; out: string }>((resolve) => {
-      const child = spawn(this.ytdlp, ["-g", "--no-warnings", "--no-playlist", "-f", "best[height<=1080]/best", "--", l.link], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      const child = spawn(this.ytdlp, ["-g", "--no-warnings", "--no-playlist", "--match-filters", "is_live", "-f", "best[height<=1080]/best", "--", l.link], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
       let out = "";
       const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
       child.stdout.on("data", (d) => (out += d));

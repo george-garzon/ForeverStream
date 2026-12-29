@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { SourceSync, platformUrl, localPathForKey, folderFor } from "../dist/sources.js";
-import { Library, isPartial } from "../dist/library.js";
+import { Library, isPartial, readImportLine } from "../dist/library.js";
 
 function setup() {
   const root = mkdtempSync(path.join(tmpdir(), "fs-src-"));
@@ -41,6 +41,50 @@ test("object keys can't escape the source folder", () => {
   assert.equal(localPathForKey("streams/../../etc/x.mp4", "streams/"), null);
   assert.equal(localPathForKey("streams/", "streams/"), null);
   assert.equal(folderFor({ name: "My Past Broadcasts!", id: "x" }), "my-past-broadcasts");
+});
+
+test("YouTube and Twitch pages can't be streamed directly, direct links can", async () => {
+  const { library } = setup();
+  for (const url of ["https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", "https://m.youtube.com/watch?v=abc", "https://www.twitch.tv/videos/1"]) {
+    await assert.rejects(library.addUrl(url), /Choose "Download/);
+  }
+  assert.equal(library.items.length, 0);
+  for (const url of ["https://example.com/a.mp4", "https://notyoutube.com/a.mp4"]) {
+    assert.equal((await library.addUrl(url)).error, null);
+  }
+});
+
+test("import progress: video then audio is one bar that never goes back", () => {
+  const job = { percent: 0, message: "", title: null, bytesPerSec: null, etaSec: null };
+  const line = (p, i) => readImportLine(job, "FSPROGRESS " + JSON.stringify({ p, i }));
+  const video = { title: "Me at the zoo", vcodec: "av01", acodec: "none" };
+  const audio = { title: "Me at the zoo", vcodec: "none", acodec: "opus" };
+  line({ downloaded_bytes: 5 }, {});
+  assert.equal(job.percent, 0, "chat replay doesn't move the bar");
+  line({ downloaded_bytes: 50, total_bytes: 100, speed: 10, eta: 5 }, video);
+  assert.deepEqual([job.percent, job.message, job.title, job.bytesPerSec, job.etaSec], [45, "Downloading video", "Me at the zoo", 10, 5]);
+  line({ fragment_index: 9, fragment_count: 10, downloaded_bytes: 1, total_bytes_estimate: 1 }, video);
+  assert.equal(job.percent, 81, "fragments beat a size estimate");
+  line({ downloaded_bytes: 100, total_bytes: 100 }, video);
+  line({ downloaded_bytes: 0, total_bytes: 100 }, audio);
+  assert.deepEqual([job.percent, job.message], [90, "Downloading audio"]);
+  readImportLine(job, "FSPROGRESS {broken");
+  readImportLine(job, "[Merger] Merging formats into x.mp4");
+  assert.equal(job.percent, 98);
+});
+
+test("imports end as done or failed, with yt-dlp's reason", async () => {
+  const { root, library } = setup();
+  const finish = async (body) => {
+    library.env.ytdlp = fakeTool(root, "yt-dlp", body);
+    const job = await library.startImport("https://www.youtube.com/watch?v=abc");
+    while (job.status === "running") await new Promise((r) => setTimeout(r, 10));
+    return job;
+  };
+  const ok = await finish("exit 0");
+  assert.deepEqual([ok.status, ok.percent], ["done", 100]);
+  const bad = await finish('echo "ERROR: [youtube] abc: Private video" >&2; echo "WARNING: later noise" >&2; exit 1');
+  assert.deepEqual([bad.status, bad.message], ["failed", "[youtube] abc: Private video"]);
 });
 
 test("yt-dlp's part files are left out of scans", () => {

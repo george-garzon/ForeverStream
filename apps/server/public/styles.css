@@ -84,6 +84,17 @@ td.actions { white-space: nowrap; text-align: right; }
 td.actions .btn { margin-left: 6px; }
 .jobs { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 13px; }
 .jobs li { padding: 8px 12px; border-radius: 10px; background: var(--panel); }
+.jobs .job { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; padding: 12px 14px; }
+.job-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-mark { display: grid; place-items: center end; min-width: 36px; height: 20px; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.job-mark svg { width: 20px; height: 20px; border-radius: 50%; background: light-dark(#1e6b34, #2a8a4a); fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.job .progress, .job-note { grid-column: 1 / -1; }
+.job .progress { margin: 0; background: var(--line-strong); }
+.job .progress i { background: var(--accent); }
+.job.done .progress i { background: light-dark(#1e6b34, #2a8a4a); }
+.job.failed .progress i, .job.failed .job-mark svg { background: light-dark(#b42318, #d13a4e); }
+.job-note { color: var(--ink-2); overflow-wrap: anywhere; }
+.job.failed .job-note { color: var(--bad, #b42318); }
 .logs { margin: 16px 0 0; max-height: 60vh; overflow: auto; padding: 14px; border-radius: 12px; background: #111018; color: #e8e6f5; font: 12px/1.6 var(--mono); white-space: pre-wrap; }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

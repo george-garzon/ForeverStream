@@ -432,7 +432,60 @@ function renderLibrary() {
     }),
   );
   emit("library", library);
-  $("#jobs").replaceChildren(...library.jobs.slice(0, 5).map((j) => el("li", {}, `${j.status === "running" ? "Downloading" : j.status === "done" ? "Done" : "Failed"}: ${j.url} · ${j.message}`)));
+  renderJobs();
+}
+/** Downloads. Rows are kept and updated in place so the bars move smoothly. */
+function renderJobs() {
+  const list = $("#jobs");
+  const jobs = library.jobs.slice(0, 5);
+  const rows = new Map([...list.children].map((n) => [n.dataset.id, n]));
+  for (const [id, row] of rows) if (!jobs.some((j) => j.id === id)) row.remove();
+  jobs.forEach((j, i) => {
+    let row = rows.get(j.id);
+    if (!row) {
+      row = el("li", { "data-id": j.id },
+        el("span", { class: "job-title" }),
+        el("span", { class: "job-mark" }),
+        el("div", { class: "progress", role: "progressbar", "aria-label": "Download progress", "aria-valuemin": "0", "aria-valuemax": "100" }, el("i")),
+        el("span", { class: "job-note" }));
+    }
+    if (list.children[i] !== row) list.insertBefore(row, list.children[i] ?? null);
+    const percent = Math.floor(j.percent);
+    row.className = `job ${j.status}`;
+    $(".job-title", row).textContent = j.title || j.url;
+    $(".job-title", row).title = j.url;
+    $(".progress", row).setAttribute("aria-valuenow", String(percent));
+    $(".progress i", row).style.width = `${j.percent}%`;
+    const mark = $(".job-mark", row);
+    if (j.status === "running") mark.textContent = `${percent}%`;
+    else if (mark.dataset.status !== j.status) {
+      const icon = svg("svg", { viewBox: "0 0 20 20", role: "img", "aria-label": j.status === "done" ? "Done" : "Failed" });
+      icon.append(svg("path", { d: j.status === "done" ? "M5.5 10.5l3 3 6-7" : "M6.5 6.5l7 7M13.5 6.5l-7 7" }));
+      mark.replaceChildren(icon);
+    }
+    mark.dataset.status = j.status;
+    $(".job-note", row).textContent = [
+      j.message,
+      j.status === "running" && j.bytesPerSec ? `${(j.bytesPerSec / 1e6).toFixed(1)} MB/s` : "",
+      j.status === "running" && j.etaSec ? `${fmt(j.etaSec)} left` : "",
+    ].filter(Boolean).join(" · ");
+  });
+}
+let pollingJobs = false;
+async function pollJobs() {
+  if (pollingJobs || !library.jobs.some((j) => j.status === "running")) return;
+  pollingJobs = true;
+  const channel = channelId;
+  try {
+    const { jobs } = await api(ch("/api/library/jobs"));
+    if (channel !== channelId) return;
+    const finished = library.jobs.some((old) => old.status === "running" && jobs.find((j) => j.id === old.id)?.status !== "running");
+    library.jobs = jobs;
+    renderJobs();
+    if (finished) await loadLibrary();
+  } catch { /* try again on the next tick */ } finally {
+    pollingJobs = false;
+  }
 }
 for (const id of ["#f-text", "#f-from", "#f-to", "#f-origin", "#f-state", "#f-length"]) $(id).addEventListener("input", () => renderLibrary());
 $("#f-clear").addEventListener("click", () => {
@@ -1489,8 +1542,9 @@ async function boot() {
 setInterval(() => { if (!$("#app").hidden && channelId) loadStatus(); }, 5000);
 setInterval(() => { if (!$("#app").hidden && (channels.length > 1 || me?.desktop)) loadChannels().catch(() => {}); }, 15000);
 setInterval(() => { if (!$("#app").hidden) renderStatus(); }, 1000);
-setInterval(() => { if (!$("#app").hidden && (library.scanning || library.jobs.some((j) => j.status === "running"))) refreshLibrary().catch(() => {}); }, 4000);
+setInterval(() => { if (!$("#app").hidden && library.scanning) refreshLibrary().catch(() => {}); }, 4000);
 // The desktop app adds new recordings by itself. Keep the open list current.
 setInterval(() => { if (me?.desktop && !$('[data-panel="library"]').hidden) refreshLibrary().catch(() => {}); }, 30000);
+setInterval(() => { if (!$("#app").hidden) pollJobs(); }, 1000);
 
 boot().catch(() => showLogin());

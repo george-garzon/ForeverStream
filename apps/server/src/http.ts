@@ -523,6 +523,7 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
       ...(library.allowFolders ? { downloadDir: library.downloadDir, downloadDirs: library.downloadDirs, downloadProblem: await library.downloadProblem() } : {}),
     });
   }
+  if (p === "/api/library/jobs" && method === "GET") return send(res, 200, { jobs: library.jobs });
   if (p === "/api/library/scan" && method === "POST") return send(res, 200, await library.scan());
   if (p === "/api/library/folders" && library.allowFolders && (method === "POST" || method === "DELETE")) {
     need("owner");

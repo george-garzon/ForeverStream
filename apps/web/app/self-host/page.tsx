@@ -23,21 +23,21 @@ export default function SelfHost() {
       </p>
       <p>This page covers installing and connecting everything. For how each feature works day to day, read the <a href="/docs">feature guides</a>.</p>
 
-      <h2>1. Install</h2>
-      <h3>With Docker (recommended)</h3>
+      <h2 id="install">1. Install</h2>
+      <h3 id="with-docker">With Docker (recommended)</h3>
       <p>The image includes ffmpeg and yt-dlp. Your settings live in <code className="inline">./data</code> and your videos in <code className="inline">./media</code>.</p>
       <Code>{`git clone ${REPO_URL}.git
 cd ForeverStream/apps/server
 cp .env.example .env        # then set ADMIN_TOKEN to a long random string
 docker compose up -d --build`}</Code>
-      <h3>Without Docker</h3>
+      <h3 id="without-docker">Without Docker</h3>
       <p>You need Node 20 or newer and ffmpeg. Install yt-dlp too if you want to import past broadcasts from links.</p>
       <Code>{`cd ForeverStream
 npm install
 npm run build -w @foreverstream/server
 ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstream/server`}</Code>
 
-      <h2>2. Sign in</h2>
+      <h2 id="sign-in">2. Sign in</h2>
       <p>
         Set <code className="inline">OWNER_EMAIL</code> to your email and <code className="inline">SMTP_URL</code> to your mail server, then open{" "}
         <code className="inline">http://your-server:8080</code>, enter your email and type the six-digit code you receive. Codes work once, expire in ten
@@ -48,7 +48,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         which is fine when you are the only person. The admin token still works as a way in and for scripts. If you left{" "}
         <code className="inline">ADMIN_TOKEN</code> empty, the server makes one on first start and saves it to <code className="inline">data/admin-token</code>.
       </p>
-      <h3>Team accounts</h3>
+      <h3 id="team-accounts">Team accounts</h3>
       <p>Owners add people on the Team tab. Each person signs in with their own email.</p>
       <table>
         <thead><tr><th>Role</th><th>Can do</th></tr></thead>
@@ -59,21 +59,21 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         </tbody>
       </table>
       <p>The Account tab lists the devices you are signed in on, and lets you sign any of them out.</p>
-      <h3>Several channels</h3>
+      <h3 id="several-channels">Several channels</h3>
       <p>
         One server can run several 24/7 channels, for example your gameplay archive and a separate music channel. Owners add them on the Channels
         tab. Each channel has its own videos, play order, destinations, chat bot, alerts and analytics, and the switcher at the top of the dashboard
         moves between them. A channel&apos;s videos go in its own folder inside the media folder, named after the channel, such as{" "}
         <code className="inline">media/speedrun-archive</code>. Each channel that streams at the same time needs its own share of CPU when it re-encodes.
       </p>
-      <h3>Analytics</h3>
+      <h3 id="analytics">Analytics</h3>
       <p>
         For the channel you have open, the Analytics tab shows uptime, hours on air, average and peak viewers, chat messages, commands, votes and the most aired videos for the last
         24 hours, 7, 30 or 90 days. Viewer counts come from the rerun channel on Twitch once a minute, so they need Twitch connected. Numbers are kept
         on your server for 90 days and never name individual viewers.
       </p>
 
-      <h2>3. Add your videos</h2>
+      <h2 id="add-your-videos">3. Add your videos</h2>
       <p>The server starts with one channel, whose videos live in <code className="inline">media/my-channel</code>.</p>
       <ul>
         <li><strong>Files:</strong> copy videos into the channel&apos;s folder (subfolders are fine) and press <em>Scan media folder</em>.</li>
@@ -81,7 +81,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         <li><strong>Direct links:</strong> choose <em>Stream from the link</em> for a video file or HLS address that ffmpeg can read.</li>
       </ul>
       <p>Only add videos you own or have permission to rebroadcast. Removing an item from the library never deletes the file.</p>
-      <h3>Pick what plays</h3>
+      <h3 id="pick-what-plays">Pick what plays</h3>
       <p>
         Each video has an <em>On</em> box. Only videos that are on go into the rotation. Filter the list by title, date range,
         where a video came from, length, or whether it has been played, then use <em>Turn on all shown</em> or
@@ -103,7 +103,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         download button, and cloud folders you control.
       </p>
 
-      <h2>4. Add a destination</h2>
+      <h2 id="add-a-destination">4. Add a destination</h2>
       <p>Use a separate channel for reruns, so your main channel stays yours.</p>
       <table>
         <thead><tr><th>Platform</th><th>Server address</th><th>Stream key</th></tr></thead>
@@ -131,7 +131,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         (into a playlist, private or unlisted by default), to S3-compatible storage, and into the channel&apos;s 24/7
         library. Everything is off until you turn it on, and the server never downloads anyone else&apos;s streams.
       </p>
-      <h3>Record from OBS</h3>
+      <h3 id="record-from-obs">Record from OBS</h3>
       <ol>
         <li>On the Uploads tab, turn on <em>Record streams sent from OBS</em> and save. The tab shows an SRT address with a passphrase.</li>
         <li>Open the UDP port (9000 by default) on your firewall. With Docker, the compose file already maps <code className="inline">9000:9000/udp</code>. Give each recording channel its own port and add a line for it.</li>
@@ -143,12 +143,12 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         the reliable way. For older streams, download them yourself from the platform and drop the files in
         {" "}<code className="inline">media/&lt;channel&gt;/inbox</code>. They&apos;re picked up once they stop growing.
       </p>
-      <h3>Where FFmpeg comes in</h3>
+      <h3 id="where-ffmpeg-comes-in">Where FFmpeg comes in</h3>
       <ul>
         <li><strong>Recording:</strong> FFmpeg listens for OBS on SRT and writes the packets to a file as they arrive, with no re-encoding. The same process relays to Twitch or Kick.</li>
         <li><strong>MP4:</strong> when you stop, FFmpeg copies the recording into an MP4 without re-encoding. With <em>Re-encode to 1080p30</em> on, it makes an H.264 and AAC file with steady keyframes, which plays smoothly in the 24/7 loop.</li>
       </ul>
-      <h3>YouTube setup</h3>
+      <h3 id="youtube-setup">YouTube setup</h3>
       <ol>
         <li>In the Google Cloud console, create a project and turn on the <strong>YouTube Data API v3</strong>.</li>
         <li>Set up the OAuth consent screen. While the app is in testing, add your own Google account as a test user.</li>
@@ -165,7 +165,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         Things to know: Google allows 100 uploads a day per project by default. Refresh tokens for apps still in
         testing stop working after 7 days, so run the helper again or publish the consent screen.
       </p>
-      <h3>Cloud storage setup</h3>
+      <h3 id="cloud-storage-setup">Cloud storage setup</h3>
       <ol>
         <li>Create a bucket with your provider (Amazon S3, Cloudflare R2, Backblaze B2, MinIO or another S3-compatible service).</li>
         <li>Create an access key that can write to that bucket only.</li>
@@ -175,7 +175,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
 
       <h2 id="onair">7. Live relay, schedule and overlays (optional)</h2>
       <p>The <em>On air</em> tab controls what the channel shows besides the loop. Editors and owners can change it.</p>
-      <h3>Live relay</h3>
+      <h3 id="live-relay">Live relay</h3>
       <p>
         When you go live, the channel plays your live stream instead of the loop. When you stop, it picks the loop up where it
         left off. There are two ways to feed it:
@@ -184,7 +184,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         <li><strong>From OBS (best):</strong> stream to the SRT address on the Uploads tab with recording on. The server passes a copy straight to the 24/7 channel and switches within a few seconds.</li>
         <li><strong>From your channel link:</strong> paste your live page, such as <code className="inline">https://www.twitch.tv/yourname</code>. The server asks yt-dlp every so often whether you&apos;re live, so the switch can take up to the check interval. Pulling your own stream back from a platform this way may go against its terms.</li>
       </ul>
-      <h3>Schedule</h3>
+      <h3 id="schedule">Schedule</h3>
       <p>
         A block picks days, a start and end time, a folder inside the channel&apos;s media folder and an order. During a
         block, only videos in that folder play, for example <code className="inline">highlights</code> in the evening and
@@ -192,7 +192,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         set with <code className="inline">TZ</code>. The block takes over after the current video, or straight away if you
         tick <em>Switch right at the start time</em>. Videos you queue and chat votes still come first.
       </p>
-      <h3>Overlays</h3>
+      <h3 id="overlays">Overlays</h3>
       <p>
         FFmpeg draws them on the video as it plays, so they need a Quality other than <em>Send files as they are</em>.
         You can show what&apos;s playing, a countdown to your next live stream (weekly times like <code className="inline">Mon 19:00</code>
@@ -217,7 +217,7 @@ docker compose --profile clips up -d --build`}</pre>
         early version: tune the presets on your own streams before you trust its picks.
       </p>
 
-      <h2>Settings reference</h2>
+      <h2 id="settings-reference">Settings reference</h2>
       <table>
         <thead><tr><th>Setting</th><th>What it does</th></tr></thead>
         <tbody>
@@ -230,7 +230,7 @@ docker compose --profile clips up -d --build`}</pre>
         </tbody>
       </table>
 
-      <h2>Environment variables</h2>
+      <h2 id="environment-variables">Environment variables</h2>
       <table>
         <thead><tr><th>Variable</th><th>Default</th><th>Meaning</th></tr></thead>
         <tbody>
@@ -279,13 +279,13 @@ docker compose --profile clips up -d --build`}</pre>
         </tbody>
       </table>
 
-      <h2>Put it behind HTTPS</h2>
+      <h2 id="put-it-behind-https">Put it behind HTTPS</h2>
       <p>If the dashboard faces the internet, put a reverse proxy in front of it. With Caddy, this is the whole config:</p>
       <Code>{`stream.example.com {
   reverse_proxy localhost:8080
 }`}</Code>
 
-      <h2>How it stays on air</h2>
+      <h2 id="how-it-stays-on-air">How it stays on air</h2>
       <p>
         Each video is played in real time by its own ffmpeg process into a single long-running relay, which holds the connection to every
         destination. Switching videos never drops the connection. If the relay fails, the server retries with a growing delay and resumes the

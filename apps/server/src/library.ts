@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, type Stats } from "node:fs";
 import { access, constants, mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
+import { createInterface } from "node:readline";
 import type { Env } from "./config.js";
 import { logger } from "./log.js";
 
@@ -56,11 +57,61 @@ export interface ImportJob {
   status: "running" | "done" | "failed";
   message: string;
   startedAt: string;
+  /** The video's title, once yt-dlp knows it. */
+  title: string | null;
+  /** 0 to 100 for the whole import. Only ever goes up. */
+  percent: number;
+  bytesPerSec: number | null;
+  etaSec: number | null;
+}
+
+const PROGRESS_TAG = "FSPROGRESS ";
+const PROGRESS_TEMPLATE =
+  `download:${PROGRESS_TAG}{"p":%(progress.{downloaded_bytes,total_bytes,total_bytes_estimate,fragment_index,fragment_count,speed,eta})j,"i":%(info.{title,vcodec,acodec})j}`;
+
+/**
+ * Update a job from one line of yt-dlp output. Video and audio usually download one after the other,
+ * each from 0 to 100%, so they're weighted into a single percentage: video to 90, audio to 98, then merging.
+ */
+export function readImportLine(job: ImportJob, line: string): void {
+  if (line.startsWith("[Merger]")) {
+    Object.assign(job, { message: "Joining video and audio", percent: Math.max(job.percent, 98), bytesPerSec: null, etaSec: null });
+    return;
+  }
+  if (!line.startsWith(PROGRESS_TAG)) return;
+  let p: Record<string, number | undefined>;
+  let i: Record<string, string | undefined>;
+  try {
+    ({ p, i } = JSON.parse(line.slice(PROGRESS_TAG.length)));
+  } catch {
+    return;
+  }
+  if (!p || !i) return;
+  if (i.title) job.title = i.title;
+  job.bytesPerSec = p.speed ?? null;
+  job.etaSec = p.eta ?? null;
+  const has = (codec?: string) => !!codec && codec !== "none";
+  // Chat replays have no codecs and no known size, so they don't move the bar.
+  if (i.vcodec === undefined && i.acodec === undefined) {
+    job.message = "Downloading chat replay";
+    return;
+  }
+  const audioOnly = i.vcodec === "none" && has(i.acodec);
+  const [from, to] = audioOnly ? [90, 98] : i.acodec === "none" ? [0, 90] : [0, 98];
+  job.message = audioOnly ? "Downloading audio" : "Downloading video";
+  const total = p.total_bytes ?? p.total_bytes_estimate;
+  const done = p.fragment_count ? (p.fragment_index ?? 0) / p.fragment_count : total ? (p.downloaded_bytes ?? 0) / total : 0;
+  job.percent = Math.max(job.percent, Math.round((from + (to - from) * Math.min(1, done)) * 10) / 10);
 }
 
 /** Files yt-dlp writes while it downloads and merges, such as "x.f137.mp4" and "x.temp.mp4". */
 export function isPartial(name: string): boolean {
   return /\.f\d+(-\d+)?\.[a-z0-9]+$|\.temp\.[a-z0-9]+$|\.part$/i.test(name);
+}
+
+/** YouTube and Twitch links open a web page, not a video file, so ffmpeg can't read them. */
+export function isVideoPage(url: URL): boolean {
+  return /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|twitch\.tv)$/i.test(url.hostname);
 }
 
 function idFor(key: string): string {
@@ -415,6 +466,9 @@ export class Library {
   async addUrl(url: string, title?: string): Promise<LibraryItem> {
     const parsed = new URL(url);
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only http and https links are supported");
+    if (isVideoPage(parsed)) {
+      throw new Error("YouTube and Twitch links are web pages, so they can't be streamed directly. Choose \"Download (YouTube, Twitch VOD)\" instead.");
+    }
     const id = idFor("url:" + url);
     const existing = this.get(id);
     if (existing) return existing;
@@ -445,7 +499,7 @@ export class Library {
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only http and https links are supported");
     const problem = await this.downloadProblem();
     if (problem) throw new Error(problem);
-    const job: ImportJob = { id: idFor(url + Date.now()), url, status: "running", message: "Starting download", startedAt: new Date().toISOString() };
+    const job: ImportJob = { id: idFor(url + Date.now()), url, status: "running", message: "Starting download", startedAt: new Date().toISOString(), title: null, percent: 0, bytesPerSec: null, etaSec: null };
     this.jobs.unshift(job);
     this.jobs = this.jobs.slice(0, 20);
     const dir = path.join(this.downloadDir, "imports");
@@ -460,6 +514,7 @@ export class Library {
       "--merge-output-format", "mp4",
       "-o", path.join(dir, "%(upload_date>%Y-%m-%d)s %(title).120s [%(id)s].%(ext)s"),
       "--newline",
+      "--progress-template", PROGRESS_TEMPLATE,
       "--",
       url,
     ], {
@@ -467,13 +522,10 @@ export class Library {
       windowsHide: true,
       env: this.env.ytdlpElectron ? { ...process.env, ELECTRON_RUN_AS_NODE: "1" } : process.env,
     });
-    child.stdout.on("data", (d: Buffer) => {
-      const line = d.toString().trim().split("\n").pop();
-      if (line) job.message = line.slice(0, 200);
-    });
-    child.stderr.on("data", (d: Buffer) => {
-      const line = d.toString().trim().split("\n").pop();
-      if (line) job.message = line.slice(0, 200);
+    createInterface({ input: child.stdout }).on("line", (line) => readImportLine(job, line));
+    let error = "";
+    createInterface({ input: child.stderr }).on("line", (line) => {
+      if (line.startsWith("ERROR:")) error = line.slice(6).trim().slice(0, 300);
     });
     child.on("error", (err) => {
       job.status = "failed";
@@ -481,13 +533,18 @@ export class Library {
     });
     child.on("close", async (code) => {
       if (job.status === "failed") return;
+      job.bytesPerSec = job.etaSec = null;
       if (code === 0) {
+        job.message = "Adding to the library";
+        job.percent = Math.max(job.percent, 99);
         const { added } = await this.scan();
         job.status = "done";
-        job.message = added ? "Imported and added to the library" : "Downloaded (already in the library)";
+        job.percent = 100;
+        job.message = added ? "Added to the library" : "Downloaded (already in the library)";
         this.log.info(`Imported ${url}`);
       } else {
         job.status = "failed";
+        job.message = error || `yt-dlp stopped before the download finished (exit ${code ?? "unknown"})`;
         this.log.warn(`Import failed for ${url}: ${job.message}`);
       }
     });

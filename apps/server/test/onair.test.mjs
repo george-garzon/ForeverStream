@@ -213,6 +213,7 @@ test("live relay from a channel link: yt-dlp finds the stream, and going offline
     await onair.checkLive();
     assert.ok(streamer.isLive, "live: switched");
     const args = readArgs(ytdlp);
+    assert.equal(args[args.indexOf("--match-filters") + 1], "is_live", "ordinary videos are not treated as live");
     assert.equal(args.at(-2), "--");
     assert.equal(args.at(-1), "https://www.twitch.tv/me");
     await sleep(4000);

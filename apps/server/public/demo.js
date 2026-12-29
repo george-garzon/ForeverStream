@@ -204,7 +204,13 @@
         },
       });
     }
-    if (p === "/api/library") return json({ items, folders: ["/Users/you/Movies/OBS"], mediaDir: "/Users/you/Movies/ForeverStream", downloadDir: "/Users/you/Movies/ForeverStream", queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
+    const jobs = [
+      { id: "j1", url: "https://example.com/past-broadcast", title: "Sunday night ranked", status: "running", message: "Downloading video", percent: 62.4, bytesPerSec: 9.5e6, etaSec: 80, startedAt: iso(120_000) },
+      { id: "j2", url: "https://example.com/launch-day", title: "Launch day marathon", status: "done", message: "Added to the library", percent: 100, bytesPerSec: null, etaSec: null, startedAt: iso(900_000) },
+      { id: "j3", url: "https://example.com/private-video", title: null, status: "failed", message: "This video is private", percent: 0, bytesPerSec: null, etaSec: null, startedAt: iso(960_000) },
+    ];
+    if (p === "/api/library/jobs") return json({ jobs });
+    if (p === "/api/library") return json({ items, folders: ["/Users/you/Movies/OBS"], mediaDir: "/Users/you/Movies/ForeverStream", downloadDir: "/Users/you/Movies/ForeverStream", queue: [items[3].id], jobs });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));
     if (p === "/api/monetization") return json(monetization());
     if (p === "/api/users") return method === "GET" ? json({ users }) : json({ error: "Adding people is off in the demo." }, 400);

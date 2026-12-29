@@ -18,7 +18,7 @@ export default function Extension() {
         status feed of the server you point it at.
       </p>
 
-      <h2>What it does</h2>
+      <h2 id="what-it-does">What it does</h2>
       <ul>
         <li>Follows the channel you pick, when your server runs several.</li>
         <li>The badge reads <strong>24/7</strong> while reruns are on air and <strong>LIVE</strong> while the main channel is live.</li>
@@ -27,7 +27,7 @@ export default function Extension() {
         <li>With your admin token saved, a Skip button for the current video. The token stays on that device and is never synced.</li>
       </ul>
 
-      <h2>Install it</h2>
+      <h2 id="install-it">Install it</h2>
       <p>Until it is listed in the Chrome Web Store, load it from the repository:</p>
       <pre className="code">{`git clone ${REPO_URL}.git
 cd ForeverStream
@@ -39,7 +39,7 @@ npm run build -w @foreverstream/extension`}</pre>
       </ol>
       <p>The build also writes a zip file in <code className="inline">apps/extension/dist</code>, ready for a Chrome Web Store upload.</p>
 
-      <h2>Permissions</h2>
+      <h2 id="permissions">Permissions</h2>
       <table>
         <thead><tr><th>Permission</th><th>Why</th></tr></thead>
         <tbody>
