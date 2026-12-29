@@ -38,6 +38,7 @@ ADMIN_TOKEN=change-me OWNER_EMAIL=you@example.com npm start -w @foreverstream/se
 # Website
 npm run dev:web                       # http://localhost:3000
 docker build -f apps/web/Dockerfile -t foreverstream-web .   # self-host the site
+# Coolify: Docker Compose build pack with docker-compose.coolify.yml (website only; steps are in the file)
 
 # Extension
 npm run build -w @foreverstream/extension
