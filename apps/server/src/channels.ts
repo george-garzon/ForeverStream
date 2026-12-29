@@ -30,8 +30,8 @@ export class Channel {
   streamer: Streamer;
   analytics: Analytics;
   community: Community;
-  vod: VodManager;
   onair: OnAir;
+  vod: VodManager;
   dataDir: string;
   mediaDir: string;
 
@@ -50,7 +50,6 @@ export class Channel {
     this.analytics = new Analytics(this.dataDir);
     this.community = new Community(() => this.settings.settings, this.streamer, this.playlist, this.analytics, `community:${tag}`);
     this.vod = new VodManager(env, this.dataDir, this.mediaDir, meta.slug, this.library, () => this.settings.settings);
-    this.onair = new OnAir(chEnv, this.dataDir, this.mediaDir, this.library, this.playlist, this.streamer, this.vod, () => this.settings.settings, `onair:${tag}`);
 
     this.settings.onChange((next, prev) => {
       this.community.configure();
@@ -74,12 +73,14 @@ export class Channel {
     }
     this.streamer.on("restart", () => this.analytics.count("restarts"));
     this.streamer.on("failure", () => this.analytics.count("errors"));
+    this.onair = new OnAir(chEnv, this.dataDir, this.mediaDir, this.library, this.playlist, this.streamer, this.vod, () => this.settings.settings, `onair:${tag}`);
   }
 
   async init(): Promise<void> {
     await this.library.scan();
-    this.community.configure();
+    // Before the recorder starts, so it knows whether to send a copy to the live relay.
     this.onair.start();
+    this.community.configure();
     this.vod.start();
     if (this.settings.settings.autoStart) {
       this.streamer.start().catch((err) => log.warn(`${this.meta.slug}: auto start skipped: ${(err as Error).message}`));
@@ -95,8 +96,8 @@ export class Channel {
 
   shutdown(): void {
     this.streamer.stop();
-    this.vod.shutdown();
     this.onair.stop();
+    this.vod.shutdown();
     this.analytics.close();
     this.community.close();
   }

@@ -134,6 +134,7 @@
         ],
       });
     }
+    if (p === "/api/settings") return json(settings);
     if (p === "/api/onair") {
       if (method !== "GET") return json({ error: "Saving is off in the demo." }, 400);
       return json({
@@ -153,7 +154,6 @@
         },
       });
     }
-    if (p === "/api/settings") return json(settings);
     if (p === "/api/library") return json({ items, queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));
     if (p === "/api/users") return method === "GET" ? json({ users }) : json({ error: "Adding people is off in the demo." }, 400);
