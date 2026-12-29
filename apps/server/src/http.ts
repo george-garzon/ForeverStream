@@ -1,0 +1,393 @@
+import { createReadStream, existsSync, statSync } from "node:fs";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import path from "node:path";
+import { timingSafeEqual } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import type { Analytics } from "./analytics.js";
+import type { Env, SettingsStore } from "./config.js";
+import type { Community } from "./community.js";
+import type { Library } from "./library.js";
+import { logger, recentLogs } from "./log.js";
+import type { Playlist } from "./playlist.js";
+import type { Streamer } from "./streamer.js";
+import type { Mailer } from "./mailer.js";
+import { atLeast, normalizeEmail, type Role, type User, type UserStore } from "./users.js";
+
+const log = logger("http");
+const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../public");
+const TYPES: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".json": "application/json",
+};
+
+interface Ctx {
+  env: Env;
+  settings: SettingsStore;
+  library: Library;
+  playlist: Playlist;
+  streamer: Streamer;
+  community: Community;
+  users: UserStore;
+  mailer: Mailer;
+  analytics: Analytics;
+}
+
+interface Auth {
+  via: "token" | "session";
+  role: Role;
+  user: User | null;
+  sessionToken: string | null;
+}
+
+const COOKIE = "fs_session";
+
+class HttpError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
+  const json = JSON.stringify(body);
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store", ...headers });
+  res.end(json);
+}
+
+async function readJson(req: IncomingMessage): Promise<any> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > 1_000_000) throw new HttpError(413, "Request too large");
+    chunks.push(chunk as Buffer);
+  }
+  if (!chunks.length) return {};
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new HttpError(400, "Invalid JSON");
+  }
+}
+
+function parseCookies(req: IncomingMessage): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+
+function tokenMatches(given: string, token: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function authenticate(ctx: Ctx, req: IncomingMessage): Auth | null {
+  const header = req.headers.authorization ?? "";
+  if (header.startsWith("Bearer ")) {
+    return tokenMatches(header.slice(7), ctx.env.adminToken) ? { via: "token", role: "owner", user: null, sessionToken: null } : null;
+  }
+  const sessionToken = parseCookies(req)[COOKIE];
+  const user = sessionToken ? ctx.users.userForSession(sessionToken) : null;
+  return user ? { via: "session", role: user.role, user, sessionToken } : null;
+}
+
+function clientIp(req: IncomingMessage): string {
+  return req.socket.remoteAddress ?? "unknown";
+}
+
+function isHttps(req: IncomingMessage): boolean {
+  return process.env.COOKIE_SECURE === "true" || req.headers["x-forwarded-proto"] === "https";
+}
+
+function sessionCookie(req: IncomingMessage, value: string, maxAgeSec: number): string {
+  return `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSec}${isHttps(req) ? "; Secure" : ""}`;
+}
+
+const verifyLog = new Map<string, number[]>();
+function tooManyVerifies(ip: string): boolean {
+  const now = Date.now();
+  const recent = (verifyLog.get(ip) ?? []).filter((t) => now - t < 3600_000);
+  recent.push(now);
+  verifyLog.set(ip, recent);
+  return recent.length > 30;
+}
+
+export function publicStatus(ctx: Ctx) {
+  const { streamer, playlist, community, settings } = ctx;
+  const s = settings.settings;
+  const now = streamer.now;
+  const next = playlist.peek();
+  return {
+    name: s.channelName,
+    state: streamer.state,
+    onAir: streamer.state === "on-air",
+    watchUrl: s.watchUrl || null,
+    sessionStartedAt: streamer.sessionStartedAt ? new Date(streamer.sessionStartedAt).toISOString() : null,
+    nextRestartAt: streamer.nextRestartAt ? new Date(streamer.nextRestartAt).toISOString() : null,
+    nowPlaying: now
+      ? {
+          id: now.item.id,
+          title: now.item.title,
+          isStinger: now.isStinger,
+          positionSec: Math.floor(streamer.positionSec),
+          durationSec: now.item.durationSec,
+          originalDate: now.item.originalDate,
+        }
+      : null,
+    upNext: next ? { id: next.id, title: next.title, durationSec: next.durationSec } : null,
+    vote: community.vote,
+    main: community.main ? { ...community.main, url: community.mainUrl, channel: s.twitch.mainChannel } : null,
+    destinations: streamer.enabledDestinations().map((d) => ({ name: d.name, platform: d.platform })),
+    serverTime: new Date().toISOString(),
+  };
+}
+
+async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const { settings, library, playlist, streamer, users, mailer, analytics } = ctx;
+  const method = req.method ?? "GET";
+  const p = url.pathname;
+
+  if (p === "/api/status" && method === "GET") {
+    analytics.count("statusHits");
+    return send(res, 200, publicStatus(ctx), { "Access-Control-Allow-Origin": "*" });
+  }
+  if (p === "/api/health") return send(res, 200, { ok: true });
+
+  // ---------- Sign-in with an emailed one-time code ----------
+  if (p === "/api/auth/request" && method === "POST") {
+    const email = normalizeEmail((await readJson(req)).email);
+    if (!email) throw new HttpError(400, "Enter a valid email address");
+    let code: string | null;
+    try {
+      code = users.createCode(email, clientIp(req));
+    } catch (err) {
+      throw new HttpError(429, (err as Error).message);
+    }
+    if (code) {
+      try {
+        await mailer.sendCode(email, code, settings.settings.channelName);
+      } catch (err) {
+        log.error(`Could not send the sign-in email: ${(err as Error).message}`);
+        throw new HttpError(502, "The sign-in email couldn't be sent. Check the mail settings on the server.");
+      }
+    }
+    // Same answer whether or not the address has an account.
+    return send(res, 200, { ok: true });
+  }
+  if (p === "/api/auth/verify" && method === "POST") {
+    if (tooManyVerifies(clientIp(req))) throw new HttpError(429, "Too many tries. Wait a while and try again.");
+    const body = await readJson(req);
+    const email = normalizeEmail(body.email);
+    const code = typeof body.code === "string" ? body.code.replace(/\s+/g, "") : "";
+    const result = email && /^\d{6}$/.test(code) ? users.verifyCode(email, code, String(req.headers["user-agent"] ?? "")) : null;
+    if (!result) throw new HttpError(401, "That code didn't work. Check it, or ask for a new one.");
+    log.info(`${result.user.email} signed in`);
+    return send(res, 200, { user: result.user }, { "Set-Cookie": sessionCookie(req, result.token, 30 * 86400) });
+  }
+  if (p === "/api/auth/setup" && method === "GET") {
+    return send(res, 200, { hasUsers: users.users.length > 0, mailConfigured: mailer.configured });
+  }
+
+  const auth = authenticate(ctx, req);
+  if (!auth) throw new HttpError(401, "Sign in first");
+  // Cookie-based requests that change something must carry this header. Other sites can't add it
+  // without a CORS preflight, which this server never allows.
+  if (auth.via === "session" && method !== "GET" && req.headers["x-foreverstream"] !== "1") {
+    throw new HttpError(403, "Missing request header");
+  }
+  const need = (role: Role) => {
+    if (!atLeast(auth.role, role)) throw new HttpError(403, `This needs the ${role} role`);
+  };
+
+  if (p === "/api/auth/logout" && method === "POST") {
+    if (auth.sessionToken) users.revoke(auth.sessionToken);
+    return send(res, 200, { ok: true }, { "Set-Cookie": sessionCookie(req, "", 0) });
+  }
+  if (p === "/api/me" && method === "GET") {
+    return send(res, 200, {
+      via: auth.via,
+      role: auth.role,
+      user: auth.user,
+      sessions: auth.user ? users.sessionsFor(auth.user.id, auth.sessionToken ?? undefined) : [],
+      mailConfigured: mailer.configured,
+    });
+  }
+  const mySession = /^\/api\/me\/sessions\/([a-f0-9]{16})$/.exec(p);
+  if (mySession && method === "DELETE" && auth.user) {
+    users.revokeById(auth.user.id, mySession[1]);
+    return send(res, 200, { ok: true });
+  }
+
+  // ---------- Team (multiple accounts) ----------
+  if (p === "/api/users") {
+    need("owner");
+    if (method === "GET") return send(res, 200, { users: users.users });
+    if (method === "POST") {
+      const body = await readJson(req);
+      try {
+        const user = users.add({ email: body.email, name: body.name, role: body.role });
+        log.info(`${auth.user?.email ?? "admin token"} added ${user.email} as ${user.role}`);
+        return send(res, 201, user);
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+    }
+  }
+  const userMatch = /^\/api\/users\/([0-9a-f-]{36})$/.exec(p);
+  if (userMatch) {
+    need("owner");
+    try {
+      if (method === "PATCH") return send(res, 200, users.update(userMatch[1], await readJson(req)));
+      if (method === "DELETE") {
+        users.remove(userMatch[1]);
+        return send(res, 200, { ok: true });
+      }
+    } catch (err) {
+      throw new HttpError((err as Error).message === "Not found" ? 404 : 400, (err as Error).message);
+    }
+  }
+
+  // ---------- Analytics ----------
+  if (p === "/api/analytics" && method === "GET") {
+    const range = url.searchParams.get("range") ?? "7d";
+    if (!["24h", "7d", "30d", "90d"].includes(range)) throw new HttpError(400, "range must be 24h, 7d, 30d or 90d");
+    analytics.flush();
+    return send(res, 200, analytics.report(range as "24h", (id) => library.get(id)?.title ?? null));
+  }
+
+  // Everything below changes playback or reads private settings.
+  if (method !== "GET" || p === "/api/settings" || p === "/api/logs") need("editor");
+  if (p === "/api/logs" || p === "/api/test/discord") need("owner");
+
+  if (p === "/api/settings") {
+    if (method === "GET") return send(res, 200, settings.redacted());
+    if (method === "PUT") {
+      settings.update(await readJson(req));
+      return send(res, 200, settings.redacted());
+    }
+  }
+  if (p === "/api/library" && method === "GET") {
+    return send(res, 200, { items: library.items, queue: playlist.queue, jobs: library.jobs });
+  }
+  if (p === "/api/library/scan" && method === "POST") return send(res, 200, await library.scan());
+  if (p === "/api/library/url" && method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.url !== "string") throw new HttpError(400, "url is required");
+    try {
+      return send(res, 201, await library.addUrl(body.url, typeof body.title === "string" ? body.title : undefined));
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+  }
+  if (p === "/api/library/import" && method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.url !== "string") throw new HttpError(400, "url is required");
+    try {
+      return send(res, 202, library.startImport(body.url));
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+  }
+  const itemMatch = /^\/api\/library\/([a-f0-9]{12})$/.exec(p);
+  if (itemMatch) {
+    const id = itemMatch[1];
+    if (method === "PATCH") {
+      try {
+        const item = library.update(id, await readJson(req));
+        playlist.rebuild();
+        return send(res, 200, item);
+      } catch {
+        throw new HttpError(404, "Not found");
+      }
+    }
+    if (method === "DELETE") {
+      if (!library.remove(id)) throw new HttpError(404, "Not found");
+      playlist.rebuild();
+      return send(res, 200, { ok: true });
+    }
+  }
+  if (p === "/api/queue" && method === "POST") {
+    const body = await readJson(req);
+    try {
+      playlist.enqueue(String(body.id));
+    } catch {
+      throw new HttpError(404, "Not found");
+    }
+    return send(res, 200, { queue: playlist.queue });
+  }
+  const queueMatch = /^\/api\/queue\/(\d+)$/.exec(p);
+  if (queueMatch && method === "DELETE") {
+    playlist.dequeue(Number(queueMatch[1]));
+    return send(res, 200, { queue: playlist.queue });
+  }
+  const control = /^\/api\/control\/(start|stop|skip|restart)$/.exec(p);
+  if (control && method === "POST") {
+    try {
+      switch (control[1]) {
+        case "start":
+          await streamer.start();
+          break;
+        case "stop":
+          streamer.stop();
+          break;
+        case "skip":
+          streamer.skip();
+          break;
+        case "restart":
+          void streamer.restart("restart requested from the dashboard");
+          break;
+      }
+    } catch (err) {
+      throw new HttpError(409, (err as Error).message);
+    }
+    return send(res, 200, publicStatus(ctx));
+  }
+  if (p === "/api/logs" && method === "GET") return send(res, 200, { logs: recentLogs(300), lastError: streamer.lastError });
+  if (p === "/api/test/discord" && method === "POST") {
+    await ctx.community.discord(`Test message from ${settings.settings.channelName} (ForeverStream).`);
+    return send(res, 200, { ok: true });
+  }
+  throw new HttpError(404, "Not found");
+}
+
+function serveStatic(res: ServerResponse, pathname: string): boolean {
+  const rel = pathname === "/" ? "index.html" : pathname.slice(1);
+  const file = path.resolve(PUBLIC_DIR, rel);
+  if (!file.startsWith(PUBLIC_DIR + path.sep) || !existsSync(file) || !statSync(file).isFile()) return false;
+  res.writeHead(200, {
+    "Content-Type": TYPES[path.extname(file)] ?? "application/octet-stream",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'",
+    "Referrer-Policy": "no-referrer",
+  });
+  createReadStream(file).pipe(res);
+  return true;
+}
+
+export function startHttp(ctx: Ctx): http.Server {
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    try {
+      if (req.method === "OPTIONS" && url.pathname === "/api/status") {
+        res.writeHead(204, { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET" });
+        return res.end();
+      }
+      if (url.pathname.startsWith("/api/")) return await route(ctx, req, res, url);
+      if (req.method === "GET" && serveStatic(res, url.pathname)) return;
+      send(res, 404, { error: "Not found" });
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) log.error((err as Error).stack ?? String(err));
+      send(res, status, { error: status === 500 ? "Server error" : (err as Error).message });
+    }
+  });
+  server.listen(ctx.env.port, ctx.env.host, () => log.info(`Dashboard on http://${ctx.env.host}:${ctx.env.port}`));
+  return server;
+}

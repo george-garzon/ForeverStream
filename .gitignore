@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+dist/
+*.tsbuildinfo
+.env
+.env.local
+apps/server/data/
+apps/server/media/
+taste/*/source.*
+.DS_Store

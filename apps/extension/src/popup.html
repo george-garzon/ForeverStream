@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="styles.css" />
+  <title>ForeverStream</title>
+</head>
+<body class="popup">
+  <header class="head">
+    <span class="brand"><img src="icons/icon-32.png" width="20" height="20" alt="" /> <span id="name">ForeverStream</span></span>
+    <span class="pill" id="state">…</span>
+  </header>
+
+  <section id="setup" class="row-block" hidden>
+    <p>Connect the extension to your ForeverStream server to see what's playing.</p>
+    <button class="btn btn-primary" id="open-options">Connect a server</button>
+  </section>
+
+  <section id="error" class="row-block" hidden>
+    <p class="err" id="error-text"></p>
+    <button class="btn" id="retry">Try again</button>
+  </section>
+
+  <div id="content" hidden>
+    <section class="row-block">
+      <small>Now playing</small>
+      <div class="title" id="now">—</div>
+      <div class="meta" id="now-meta"></div>
+      <div class="progress"><i id="bar"></i></div>
+    </section>
+    <section class="row-block">
+      <small>Up next</small>
+      <div id="next">—</div>
+    </section>
+    <section class="row-block" id="vote-block" hidden>
+      <small>Chat vote</small>
+      <ol id="vote"></ol>
+    </section>
+    <section class="row-block" id="main-block" hidden>
+      <small>Main channel</small>
+      <div id="main"></div>
+    </section>
+    <div class="actions">
+      <button class="btn btn-primary" id="watch">Watch</button>
+      <button class="btn btn-live" id="watch-live" hidden>Watch live</button>
+      <button class="btn" id="skip" hidden>Skip</button>
+    </div>
+    <p class="err small" id="action-error"></p>
+  </div>
+
+  <footer class="foot">
+    <a href="#" id="dashboard">Dashboard</a>
+    <a href="#" id="settings">Settings</a>
+  </footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

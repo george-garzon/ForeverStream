@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ForeverStream dashboard</title>
+  <link rel="icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="login" class="login" hidden>
+    <div class="card login-card">
+      <img src="/icon.svg" width="40" height="40" alt="" />
+      <h1>Sign in to ForeverStream</h1>
+
+      <form id="email-form" class="stack-sm">
+        <p class="muted">We'll email you a 6-digit code.</p>
+        <label>Email <input type="email" id="login-email" autocomplete="email" required /></label>
+        <button class="btn btn-primary" type="submit">Email me a code</button>
+      </form>
+
+      <form id="code-form" class="stack-sm" hidden>
+        <p class="muted" id="code-sent"></p>
+        <label>Code <input id="login-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required /></label>
+        <button class="btn btn-primary" type="submit">Sign in</button>
+        <button class="btn btn-ghost btn-sm" type="button" id="code-back">Use another email or send a new code</button>
+      </form>
+
+      <form id="token-form" class="stack-sm" hidden>
+        <p class="muted">The admin token is in the server log or in <code>data/admin-token</code> the first time it starts. Use it to add the first account on the Team tab.</p>
+        <label>Admin token <input type="password" id="token" autocomplete="current-password" required /></label>
+        <button class="btn btn-primary" type="submit">Sign in with token</button>
+      </form>
+
+      <button class="link" type="button" id="toggle-token">Sign in with the admin token instead</button>
+      <p class="muted small" id="setup-hint" hidden></p>
+      <p class="error" id="login-error" role="alert"></p>
+    </div>
+  </div>
+
+  <div id="app" hidden>
+    <header class="top">
+      <div class="brand"><img src="/icon.svg" width="28" height="28" alt="" /> <span id="channel-name">ForeverStream</span></div>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+        <button role="tab" data-tab="library">Library</button>
+        <button role="tab" data-tab="destinations" data-min-role="editor">Destinations</button>
+        <button role="tab" data-tab="analytics">Analytics</button>
+        <button role="tab" data-tab="settings" data-min-role="editor">Settings</button>
+        <button role="tab" data-tab="team" data-min-role="owner">Team</button>
+        <button role="tab" data-tab="logs" data-min-role="owner">Logs</button>
+        <button role="tab" data-tab="account">Account</button>
+      </nav>
+      <span class="muted small" id="whoami"></span>
+      <button class="btn btn-ghost btn-sm" id="logout">Sign out</button>
+    </header>
+
+    <main class="wrap">
+      <!-- Overview -->
+      <section data-panel="overview">
+        <div class="grid-2">
+          <div class="card now">
+            <div class="row between">
+              <span class="chip" id="state-chip"><span class="dot"></span><span id="state-text">Stopped</span></span>
+              <span class="muted small" id="restart-at"></span>
+            </div>
+            <p class="kicker">Now playing</p>
+            <h2 id="now-title">Nothing yet</h2>
+            <p class="muted" id="now-meta"></p>
+            <div class="progress"><i id="now-progress"></i></div>
+            <div class="row gap">
+              <button class="btn btn-primary" data-control="start">Start</button>
+              <button class="btn" data-control="skip">Skip</button>
+              <button class="btn" data-control="restart" title="End this broadcast and start a new one">New broadcast</button>
+              <button class="btn btn-danger" data-control="stop">Stop</button>
+            </div>
+            <p class="error" id="control-error" role="alert"></p>
+          </div>
+          <div class="stack">
+            <div class="card">
+              <p class="kicker">Up next</p>
+              <h3 id="next-title">—</h3>
+              <p class="kicker spaced">Queue</p>
+              <ol class="queue" id="queue"></ol>
+              <p class="muted small" id="queue-empty">Nothing queued. Use "Play next" in the library.</p>
+            </div>
+            <div class="card">
+              <p class="kicker">Main channel</p>
+              <h3 id="main-status">Not connected</h3>
+              <p class="muted small" id="main-meta">Add Twitch details in Settings to get go-live alerts.</p>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="vote-card" hidden>
+          <p class="kicker">Chat vote</p>
+          <ul class="vote" id="vote-list"></ul>
+        </div>
+      </section>
+
+      <!-- Library -->
+      <section data-panel="library" hidden>
+        <div class="card">
+          <div class="row between wrap-row">
+            <div>
+              <h2>Library</h2>
+              <p class="muted small">Videos in the media folder are added when you scan. Removing an item never deletes the file.</p>
+            </div>
+            <button class="btn" id="scan">Scan media folder</button>
+          </div>
+          <form class="row gap wrap-row" id="add-form">
+            <input type="url" id="add-url" placeholder="https://… a past broadcast or a direct video link" required />
+            <select id="add-mode" aria-label="How to add">
+              <option value="import">Download (YouTube, Twitch VOD)</option>
+              <option value="url">Stream from the link</option>
+            </select>
+            <button class="btn btn-primary" type="submit">Add</button>
+          </form>
+          <p class="muted small">Only add videos you own or have permission to rebroadcast.</p>
+          <ul class="jobs" id="jobs"></ul>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>On</th><th>Title</th><th>Length</th><th>Date</th><th>Plays</th><th></th></tr></thead>
+              <tbody id="library-rows"></tbody>
+            </table>
+          </div>
+          <p class="muted" id="library-empty">No videos yet. Copy files into the media folder and press Scan, or add a link above.</p>
+        </div>
+      </section>
+
+      <!-- Destinations -->
+      <section data-panel="destinations" hidden>
+        <div class="card">
+          <h2>Destinations</h2>
+          <p class="muted small">ForeverStream encodes once and sends the stream to every enabled destination. Use a separate channel for reruns.</p>
+          <div id="dest-list" class="stack"></div>
+          <div class="row gap wrap-row">
+            <button class="btn" data-add-dest="twitch">Add Twitch</button>
+            <button class="btn" data-add-dest="youtube">Add YouTube</button>
+            <button class="btn" data-add-dest="kick">Add Kick</button>
+            <button class="btn" data-add-dest="custom">Add custom RTMP</button>
+          </div>
+          <div class="row gap">
+            <button class="btn btn-primary" id="save-dest">Save destinations</button>
+            <span class="muted small" id="dest-saved"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section data-panel="settings" hidden>
+        <form id="settings-form" class="stack">
+          <div class="card">
+            <h2>Channel</h2>
+            <div class="fields">
+              <label>Channel name <input name="channelName" /></label>
+              <label>Watch page link <input name="watchUrl" type="url" placeholder="https://twitch.tv/your-rerun-channel" /></label>
+              <label>Stream title <input name="titleTemplate" /><span class="hint">{title} is the video title</span></label>
+              <label class="check"><input type="checkbox" name="autoStart" /> Start streaming when the server starts</label>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Playback</h2>
+            <div class="fields">
+              <label>Play order
+                <select name="playback.order">
+                  <option value="sequential">Oldest to newest</option>
+                  <option value="newest">Newest to oldest</option>
+                  <option value="shuffle">Shuffle</option>
+                  <option value="smart-shuffle">Smart shuffle (fewest repeats)</option>
+                </select>
+              </label>
+              <label>Stinger between videos <select name="playback.stingerId" id="stinger-select"></select></label>
+              <label>Quality
+                <select name="output.quality">
+                  <option value="copy">Send files as they are (no re-encode)</option>
+                  <option value="720p30">720p 30fps</option>
+                  <option value="1080p30">1080p 30fps</option>
+                  <option value="1080p60">1080p 60fps</option>
+                </select>
+              </label>
+              <label>Video bitrate (kbps) <input name="output.videoBitrateKbps" type="number" min="500" max="12000" /></label>
+              <label>Audio bitrate (kbps) <input name="output.audioBitrateKbps" type="number" min="64" max="320" /></label>
+              <label>Encoder preset
+                <select name="output.preset">
+                  <option>ultrafast</option><option>superfast</option><option>veryfast</option><option>faster</option><option>fast</option><option>medium</option>
+                </select>
+              </label>
+              <label>Start a new broadcast every (hours) <input name="output.restartAfterHours" type="number" step="0.5" min="0.5" max="47.9" /><span class="hint">Twitch ends broadcasts at 48 hours</span></label>
+              <label>Off-air gap during that restart (seconds) <input name="output.restartGapSec" type="number" min="0" max="600" /></label>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Twitch chat and alerts</h2>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="twitch.enabled" /> Connect to Twitch</label>
+              <label>Rerun channel login <input name="twitch.rerunChannel" autocomplete="off" /></label>
+              <label>Rerun channel OAuth token <input name="twitch.oauthToken" type="password" autocomplete="off" /><span class="hint">Scopes: chat:read chat:edit channel:manage:broadcast</span></label>
+              <label>Twitch app Client ID <input name="twitch.clientId" autocomplete="off" /></label>
+              <label>Your main channel login <input name="twitch.mainChannel" autocomplete="off" /></label>
+              <label class="check"><input type="checkbox" name="twitch.liveAlerts" /> Post an alert when the main channel goes live</label>
+              <label class="check"><input type="checkbox" name="twitch.commands" /> Answer chat commands</label>
+              <label class="check"><input type="checkbox" name="twitch.updateTitle" /> Update the stream title for each video</label>
+              <label class="check"><input type="checkbox" name="votes.enabled" /> Let chat vote on the next video</label>
+              <label>Vote options <input name="votes.options" type="number" min="2" max="5" /></label>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Discord</h2>
+            <div class="fields">
+              <label>Webhook link <input name="discordWebhookUrl" type="password" autocomplete="off" /><span class="hint">Go-live alerts are posted here too</span></label>
+              <div><button class="btn btn-sm" type="button" id="test-discord">Send a test message</button></div>
+            </div>
+          </div>
+          <div class="card">
+            <h2>Bot messages</h2>
+            <p class="muted small">Fields: {title} {next} {remaining} {main} {liveUrl} {liveTitle} {liveFor} {options} {leader} {votes}</p>
+            <div class="fields">
+              <label>Go-live alert <input name="messages.liveAlert" /></label>
+              <label>!now <input name="messages.now" /></label>
+              <label>!next <input name="messages.next" /></label>
+              <label>!live when live <input name="messages.live" /></label>
+              <label>!live when offline <input name="messages.offline" /></label>
+              <label>Vote opens <input name="messages.voteOpen" /></label>
+              <label>Vote counted <input name="messages.voteCounted" /></label>
+              <label>!commands <input name="messages.commands" /></label>
+            </div>
+          </div>
+          <div class="row gap sticky-save">
+            <button class="btn btn-primary" type="submit">Save settings</button>
+            <span class="muted small" id="settings-saved" role="status"></span>
+          </div>
+        </form>
+      </section>
+
+      <!-- Analytics -->
+      <section data-panel="analytics" hidden>
+        <div class="row between wrap-row">
+          <h2>Analytics</h2>
+          <div class="segmented" role="group" aria-label="Time range">
+            <button data-range="24h">24 hours</button>
+            <button data-range="7d" aria-pressed="true">7 days</button>
+            <button data-range="30d">30 days</button>
+            <button data-range="90d">90 days</button>
+          </div>
+        </div>
+        <div class="tiles" id="tiles"></div>
+        <p class="muted small" id="viewer-note" hidden>Viewer numbers need Twitch connected in Settings. They're sampled once a minute from the rerun channel.</p>
+        <div class="grid-2">
+          <div class="card chart-card" data-chart="onAirHours" data-label="Hours on air"></div>
+          <div class="card chart-card" data-chart="avgViewers" data-label="Average viewers"></div>
+          <div class="card chart-card" data-chart="peakViewers" data-label="Peak viewers"></div>
+          <div class="card chart-card" data-chart="chatMessages" data-label="Chat messages"></div>
+        </div>
+        <div class="card">
+          <h3>Most aired videos</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Video</th><th>Hours on air</th></tr></thead>
+              <tbody id="top-items"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Team -->
+      <section data-panel="team" hidden>
+        <div class="card">
+          <h2>Team</h2>
+          <p class="muted small">Everyone here signs in with a code sent to their email. Owners manage the team, editors run the channel, viewers can only look.</p>
+          <form class="row gap wrap-row" id="invite-form">
+            <input type="email" id="invite-email" placeholder="name@example.com" required aria-label="Email" />
+            <input id="invite-name" placeholder="Name (optional)" aria-label="Name" />
+            <select id="invite-role" aria-label="Role">
+              <option value="viewer">Viewer</option>
+              <option value="editor" selected>Editor</option>
+              <option value="owner">Owner</option>
+            </select>
+            <button class="btn btn-primary" type="submit">Add person</button>
+          </form>
+          <p class="error" id="team-error" role="alert"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Last sign-in</th><th></th></tr></thead>
+              <tbody id="team-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Account -->
+      <section data-panel="account" hidden>
+        <div class="card">
+          <h2>Your account</h2>
+          <p class="muted" id="account-info"></p>
+          <h3 class="spaced-h">Signed-in devices</h3>
+          <ul class="sessions" id="sessions"></ul>
+        </div>
+      </section>
+
+      <!-- Logs -->
+      <section data-panel="logs" hidden>
+        <div class="card">
+          <div class="row between"><h2>Logs</h2><button class="btn btn-sm" id="refresh-logs">Refresh</button></div>
+          <pre class="logs" id="logs"></pre>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <template id="dest-template">
+    <div class="dest">
+      <div class="row between"><strong class="dest-platform"></strong><label class="check"><input type="checkbox" class="dest-enabled" /> On</label></div>
+      <div class="fields">
+        <label>Name <input class="dest-name" /></label>
+        <label>Server address <input class="dest-url" placeholder="rtmp://…" /></label>
+        <label>Stream key <input class="dest-key" type="password" autocomplete="off" /></label>
+      </div>
+      <button class="btn btn-sm btn-danger dest-remove" type="button">Remove</button>
+    </div>
+  </template>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

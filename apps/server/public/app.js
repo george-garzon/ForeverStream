@@ -1,0 +1,564 @@
+// ForeverStream dashboard. Plain JS, no build step.
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const TOKEN_KEY = "foreverstream.token";
+
+let token = localStorage.getItem(TOKEN_KEY) || "";
+let me = null;
+let settings = null;
+let library = { items: [], queue: [], jobs: [] };
+let status = null;
+let statusFetchedAt = 0;
+
+async function api(path, { method = "GET", body } = {}) {
+  const res = await fetch(path, {
+    method,
+    headers: {
+      "X-ForeverStream": "1",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401 && !path.startsWith("/api/auth/")) {
+    showLogin(token ? "That token didn't work. Check it and try again." : "");
+    throw new Error("unauthorized");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+function fmt(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+}
+function ago(iso) {
+  const min = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return `${h}h ${min % 60}m`;
+}
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of children) node.append(c?.nodeType ? c : document.createTextNode(c ?? ""));
+  return node;
+}
+
+/* ---------- Login ---------- */
+let loginEmail = "";
+function showLogin(message = "") {
+  $("#app").hidden = true;
+  $("#login").hidden = false;
+  $("#login-error").textContent = message;
+  fetch("/api/auth/setup").then((r) => r.json()).then((s) => {
+    const hint = $("#setup-hint");
+    hint.hidden = s.hasUsers && s.mailConfigured;
+    hint.textContent = !s.hasUsers
+      ? "No accounts yet. Sign in with the admin token first, then add your email on the Team tab."
+      : "This server has no mail settings yet, so sign-in codes are printed in the server's console output.";
+  }).catch(() => {});
+}
+function loginStep(step) {
+  $("#email-form").hidden = step !== "email";
+  $("#code-form").hidden = step !== "code";
+  $("#token-form").hidden = step !== "token";
+  $("#toggle-token").textContent = step === "token" ? "Sign in with an email code instead" : "Sign in with the admin token instead";
+  $("#login-error").textContent = "";
+}
+$("#toggle-token").addEventListener("click", () => loginStep($("#token-form").hidden ? "token" : "email"));
+$("#code-back").addEventListener("click", () => loginStep("email"));
+$("#email-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  loginEmail = $("#login-email").value.trim();
+  try {
+    await api("/api/auth/request", { method: "POST", body: { email: loginEmail } });
+    $("#code-sent").textContent = `If ${loginEmail} has an account, a code is on its way. It expires in 10 minutes.`;
+    loginStep("code");
+    $("#login-code").focus();
+  } catch (err) {
+    $("#login-error").textContent = err.message;
+  }
+});
+$("#code-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/auth/verify", { method: "POST", body: { email: loginEmail, code: $("#login-code").value } });
+    token = "";
+    localStorage.removeItem(TOKEN_KEY);
+    $("#login-code").value = "";
+    loginStep("email");
+    boot();
+  } catch (err) {
+    $("#login-error").textContent = err.message;
+  }
+});
+$("#token-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  token = $("#token").value.trim();
+  try {
+    await api("/api/me");
+    localStorage.setItem(TOKEN_KEY, token);
+    $("#token").value = "";
+    loginStep("email");
+    boot();
+  } catch (err) {
+    token = "";
+    if (err.message !== "unauthorized") $("#login-error").textContent = err.message;
+    else $("#login-error").textContent = "That token didn't work. Check it and try again.";
+  }
+});
+$("#logout").addEventListener("click", async () => {
+  if (!token) await api("/api/auth/logout", { method: "POST" }).catch(() => {});
+  localStorage.removeItem(TOKEN_KEY);
+  token = "";
+  me = null;
+  showLogin();
+});
+
+const RANK = { viewer: 0, editor: 1, owner: 2 };
+const can = (role) => me && RANK[me.role] >= RANK[role];
+function applyRole() {
+  $$("[data-min-role]").forEach((n) => (n.hidden = !can(n.dataset.minRole)));
+  $$("[data-control]").forEach((b) => (b.hidden = !can("editor")));
+  $("#add-form").hidden = !can("editor");
+  $("#scan").hidden = !can("editor");
+  $("#whoami").textContent = me.user ? `${me.user.email} · ${me.role}` : "Admin token · owner";
+}
+
+/* ---------- Tabs ---------- */
+$$(".tabs button").forEach((b) =>
+  b.addEventListener("click", () => {
+    $$(".tabs button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    $$("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== b.dataset.tab));
+    if (b.dataset.tab === "logs") loadLogs();
+    if (b.dataset.tab === "library") loadLibrary();
+    if (b.dataset.tab === "analytics") loadAnalytics();
+    if (b.dataset.tab === "team") loadTeam();
+    if (b.dataset.tab === "account") renderAccount();
+  }),
+);
+
+/* ---------- Overview ---------- */
+const STATE_TEXT = { stopped: "Stopped", starting: "Starting", "on-air": "On air", restarting: "Starting a new broadcast", error: "Reconnecting" };
+
+async function loadStatus() {
+  try {
+    const res = await fetch("/api/status");
+    status = await res.json();
+    statusFetchedAt = Date.now();
+    renderStatus();
+  } catch { /* offline; try again next tick */ }
+}
+
+function renderStatus() {
+  if (!status) return;
+  $("#channel-name").textContent = status.name || "ForeverStream";
+  const chip = $("#state-chip");
+  chip.className = `chip ${status.state}`;
+  $("#state-text").textContent = STATE_TEXT[status.state] || status.state;
+  $("#restart-at").textContent = status.nextRestartAt ? `Next new broadcast ${new Date(status.nextRestartAt).toLocaleString()}` : "";
+  const now = status.nowPlaying;
+  const pos = now ? now.positionSec + (Date.now() - statusFetchedAt) / 1000 : 0;
+  $("#now-title").textContent = now ? now.title : "Nothing yet";
+  $("#now-meta").textContent = now
+    ? `${now.isStinger ? "Stinger · " : ""}${fmt(pos)} of ${fmt(now.durationSec)}${now.originalDate ? ` · first streamed ${new Date(now.originalDate).toLocaleDateString()}` : ""}`
+    : "Press Start when your library and a destination are ready.";
+  $("#now-progress").style.width = now && now.durationSec ? `${Math.min(100, (pos / now.durationSec) * 100)}%` : "0";
+  $("#next-title").textContent = status.upNext ? status.upNext.title : "—";
+  const main = status.main;
+  if (main) {
+    $("#main-status").textContent = main.live ? `${main.channel} is live` : `${main.channel} is offline`;
+    $("#main-meta").textContent = main.live ? `${main.title}${main.startedAt ? ` · for ${ago(main.startedAt)}` : ""}` : `Checked ${new Date(main.checkedAt).toLocaleTimeString()}`;
+  }
+  const vote = status.vote;
+  $("#vote-card").hidden = !vote;
+  if (vote) $("#vote-list").replaceChildren(...vote.options.map((o, i) => el("li", {}, `${i + 1}) ${o.title}`, el("strong", {}, `${o.votes}`))));
+  const running = status.state !== "stopped";
+  $('[data-control="start"]').disabled = running;
+  $('[data-control="skip"]').disabled = !running;
+  $('[data-control="restart"]').disabled = !running;
+  $('[data-control="stop"]').disabled = !running;
+}
+
+$$("[data-control]").forEach((b) =>
+  b.addEventListener("click", async () => {
+    $("#control-error").textContent = "";
+    if (b.dataset.control === "stop" && !confirm("Stop streaming? Your channel goes offline.")) return;
+    b.disabled = true;
+    try {
+      status = await api(`/api/control/${b.dataset.control}`, { method: "POST" });
+      statusFetchedAt = Date.now();
+      renderStatus();
+    } catch (err) {
+      $("#control-error").textContent = err.message;
+      b.disabled = false;
+    }
+  }),
+);
+
+function renderQueue() {
+  const items = library.queue.map((id) => library.items.find((i) => i.id === id)).filter(Boolean);
+  $("#queue-empty").hidden = items.length > 0;
+  $("#queue").replaceChildren(
+    ...items.map((item, idx) =>
+      el("li", {}, item.title, el("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
+        await api(`/api/queue/${idx}`, { method: "DELETE" });
+        loadLibrary();
+      } }, "Remove")),
+    ),
+  );
+}
+
+/* ---------- Library ---------- */
+async function loadLibrary() {
+  library = await api("/api/library");
+  renderLibrary();
+  renderQueue();
+  renderStingerOptions();
+}
+
+function renderLibrary() {
+  const rows = [...library.items].sort((a, b) => (Date.parse(a.originalDate || a.addedAt) || 0) - (Date.parse(b.originalDate || b.addedAt) || 0));
+  $("#library-empty").hidden = rows.length > 0;
+  $("#library-rows").replaceChildren(
+    ...rows.map((item) => {
+      const toggle = el("input", { type: "checkbox", "aria-label": `Play ${item.title}`, disabled: !can("editor") });
+      toggle.checked = item.enabled;
+      toggle.addEventListener("change", () => api(`/api/library/${item.id}`, { method: "PATCH", body: { enabled: toggle.checked } }).then(loadLibrary));
+      const title = el("td", {}, item.title, item.error ? el("span", { class: "err" }, item.error) : "");
+      return el("tr", {},
+        el("td", {}, toggle),
+        title,
+        el("td", {}, fmt(item.durationSec)),
+        el("td", {}, item.originalDate ? new Date(item.originalDate).toLocaleDateString() : "—"),
+        el("td", {}, String(item.plays)),
+        can("editor") ? el("td", { class: "actions" },
+          el("button", { class: "btn btn-sm", onclick: async () => { await api("/api/queue", { method: "POST", body: { id: item.id } }); loadLibrary(); } }, "Play next"),
+          el("button", { class: "btn btn-sm", onclick: async () => {
+            const name = prompt("Title", item.title);
+            if (name) { await api(`/api/library/${item.id}`, { method: "PATCH", body: { title: name } }); loadLibrary(); }
+          } }, "Rename"),
+          el("button", { class: "btn btn-sm btn-danger", onclick: async () => {
+            if (!confirm(`Remove "${item.title}" from the library? The file stays in the media folder.`)) return;
+            await api(`/api/library/${item.id}`, { method: "DELETE" });
+            loadLibrary();
+          } }, "Remove"),
+        ) : el("td"),
+      );
+    }),
+  );
+  $("#jobs").replaceChildren(...library.jobs.slice(0, 5).map((j) => el("li", {}, `${j.status === "running" ? "Downloading" : j.status === "done" ? "Done" : "Failed"}: ${j.url} · ${j.message}`)));
+}
+
+$("#scan").addEventListener("click", async (e) => {
+  e.target.disabled = true;
+  try {
+    const r = await api("/api/library/scan", { method: "POST" });
+    alert(`Scan finished: ${r.added} added, ${r.missing} missing.`);
+    loadLibrary();
+  } finally {
+    e.target.disabled = false;
+  }
+});
+
+$("#add-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = $("#add-url").value.trim();
+  const mode = $("#add-mode").value;
+  try {
+    await api(mode === "import" ? "/api/library/import" : "/api/library/url", { method: "POST", body: { url } });
+    $("#add-url").value = "";
+    loadLibrary();
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+/* ---------- Destinations ---------- */
+const PRESETS = {
+  twitch: { name: "Twitch", url: "rtmp://live.twitch.tv/app" },
+  youtube: { name: "YouTube", url: "rtmp://a.rtmp.youtube.com/live2" },
+  kick: { name: "Kick", url: "" },
+  custom: { name: "Custom", url: "rtmp://" },
+};
+let destDraft = [];
+
+function renderDestinations() {
+  const list = $("#dest-list");
+  list.replaceChildren();
+  if (!destDraft.length) list.append(el("p", { class: "muted" }, "No destinations yet. Add the channel you'll use for reruns."));
+  destDraft.forEach((d, i) => {
+    const node = $("#dest-template").content.firstElementChild.cloneNode(true);
+    $(".dest-platform", node).textContent = PRESETS[d.platform]?.name || d.platform;
+    const bind = (cls, key, prop = "value") => {
+      const input = $(cls, node);
+      input[prop] = d[key];
+      input.addEventListener("input", () => (d[key] = input[prop]));
+      input.addEventListener("change", () => (d[key] = input[prop]));
+    };
+    bind(".dest-name", "name");
+    bind(".dest-url", "url");
+    bind(".dest-key", "key");
+    bind(".dest-enabled", "enabled", "checked");
+    if (d.platform === "kick") $(".dest-url", node).placeholder = "rtmps://… from your Kick dashboard";
+    $(".dest-remove", node).addEventListener("click", () => { destDraft.splice(i, 1); renderDestinations(); });
+    list.append(node);
+  });
+}
+$$("[data-add-dest]").forEach((b) => b.addEventListener("click", () => {
+  const p = b.dataset.addDest;
+  destDraft.push({ id: "", platform: p, name: PRESETS[p].name, url: PRESETS[p].url, key: "", enabled: true });
+  renderDestinations();
+}));
+$("#save-dest").addEventListener("click", async () => {
+  try {
+    settings = await api("/api/settings", { method: "PUT", body: { destinations: destDraft } });
+    destDraft = structuredClone(settings.destinations);
+    renderDestinations();
+    $("#dest-saved").textContent = "Saved.";
+    setTimeout(() => ($("#dest-saved").textContent = ""), 3000);
+  } catch (err) {
+    $("#dest-saved").textContent = err.message;
+  }
+});
+
+/* ---------- Settings ---------- */
+const getPath = (obj, path) => path.split(".").reduce((o, k) => (o == null ? o : o[k]), obj);
+function setPath(obj, path, value) {
+  const keys = path.split(".");
+  let o = obj;
+  for (const k of keys.slice(0, -1)) o = o[k] ??= {};
+  o[keys.at(-1)] = value;
+}
+
+function renderStingerOptions() {
+  const sel = $("#stinger-select");
+  const current = settings?.playback?.stingerId ?? "";
+  sel.replaceChildren(el("option", { value: "" }, "None"), ...library.items.map((i) => el("option", { value: i.id }, i.title)));
+  sel.value = current || "";
+}
+
+function fillSettings() {
+  for (const input of $$("#settings-form [name]")) {
+    const v = getPath(settings, input.name);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = v ?? "";
+  }
+  renderStingerOptions();
+}
+
+$("#settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = {};
+  for (const input of $$("#settings-form [name]")) {
+    let v = input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value;
+    if (input.name === "playback.stingerId" && v === "") v = null;
+    setPath(patch, input.name, v);
+  }
+  try {
+    settings = await api("/api/settings", { method: "PUT", body: patch });
+    fillSettings();
+    $("#settings-saved").textContent = "Saved.";
+  } catch (err) {
+    $("#settings-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#settings-saved").textContent = ""), 3000);
+});
+
+$("#test-discord").addEventListener("click", async () => {
+  try {
+    await api("/api/test/discord", { method: "POST" });
+    alert("Test message sent. Check your Discord channel.");
+  } catch (err) {
+    alert(err.message);
+  }
+});
+
+/* ---------- Logs ---------- */
+async function loadLogs() {
+  const { logs } = await api("/api/logs");
+  $("#logs").textContent = logs.map((l) => `${l.at.slice(11, 19)} ${l.level.toUpperCase().padEnd(5)} ${l.scope}: ${l.message}`).join("\n") || "No log lines yet.";
+}
+$("#refresh-logs").addEventListener("click", loadLogs);
+
+/* ---------- Analytics ---------- */
+let range = "7d";
+$$("[data-range]").forEach((b) => b.addEventListener("click", () => {
+  range = b.dataset.range;
+  $$("[data-range]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  loadAnalytics();
+}));
+
+function tile(label, value, sub = "") {
+  return el("div", { class: "tile" }, el("div", { class: "label" }, label), el("div", { class: "value" }, value), sub ? el("div", { class: "sub" }, sub) : "");
+}
+
+function pointLabel(t, step) {
+  const d = new Date(t);
+  return step === "hour" ? d.toLocaleString([], { weekday: "short", hour: "numeric" }) : d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs = {}) {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+}
+
+/** Single-series bar chart: one hue, rounded data ends on the baseline, hover tooltip, table view. */
+function barChart(card, points, key, step) {
+  const label = card.dataset.label;
+  const values = points.map((p) => p[key]);
+  const total = key === "onAirHours" || key === "chatMessages" ? values.reduce((a, b) => a + b, 0) : Math.max(0, ...values);
+  const max = Math.max(1, ...values);
+  const W = 600, H = 160, padL = 34, padB = 20, gap = 2;
+  const bw = (W - padL) / values.length;
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img", "aria-label": `${label}, ${range}` });
+  for (const f of [0, 0.5, 1]) {
+    const y = (H - padB) * (1 - f);
+    root.append(svg("line", { class: "grid", x1: padL, x2: W, y1: y, y2: y }));
+    const t = svg("text", { class: "axis", x: padL - 6, y: y + 4, "text-anchor": "end" });
+    t.textContent = String(+(max * f).toFixed(max * f < 10 ? 1 : 0));
+    root.append(t);
+  }
+  const wrap = el("div", { class: "chart" });
+  const tip = el("div", { class: "chart-tip", hidden: true });
+  values.forEach((v, i) => {
+    const h = (v / max) * (H - padB);
+    const x = padL + i * bw + gap / 2;
+    const w = Math.max(1, bw - gap);
+    const r = Math.min(4, w / 2, h);
+    const y = H - padB - h;
+    // Rounded top only, square on the baseline.
+    const d = h > 0
+      ? `M${x},${H - padB} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${H - padB} Z`
+      : "";
+    const hit = svg("rect", { class: "bar-hit", x: padL + i * bw, y: 0, width: bw, height: H - padB });
+    const bar = svg("path", { class: "bar", d });
+    hit.addEventListener("mouseenter", () => {
+      bar.classList.add("active");
+      tip.hidden = false;
+      tip.textContent = `${pointLabel(points[i].t, step)}: ${v}`;
+      tip.style.left = `${((padL + i * bw + bw / 2) / W) * 100}%`;
+      tip.style.top = `${(y / H) * 100}%`;
+    });
+    hit.addEventListener("mouseleave", () => { bar.classList.remove("active"); tip.hidden = true; });
+    root.append(hit, bar);
+  });
+  for (const i of [0, Math.floor(values.length / 2), values.length - 1]) {
+    const t = svg("text", { class: "axis", x: padL + i * bw + bw / 2, y: H - 4, "text-anchor": i === 0 ? "start" : i === values.length - 1 ? "end" : "middle" });
+    t.textContent = pointLabel(points[i].t, step);
+    root.append(t);
+  }
+  wrap.append(root, tip);
+  const table = el("table", { class: "chart-table", hidden: true },
+    el("thead", {}, el("tr", {}, el("th", {}, step === "hour" ? "Hour" : "Day"), el("th", {}, label))),
+    el("tbody", {}, ...points.map((p) => el("tr", {}, el("td", {}, pointLabel(p.t, step)), el("td", {}, String(p[key]))))));
+  const toggle = el("button", { class: "link", type: "button", onclick: () => {
+    table.hidden = !table.hidden;
+    toggle.textContent = table.hidden ? "Show as table" : "Hide table";
+  } }, "Show as table");
+  const totalText = key === "onAirHours" ? `${total.toFixed(1)} hours in total` : key === "chatMessages" ? `${total} in total` : `Highest: ${total}`;
+  card.replaceChildren(el("h3", {}, label), el("div", { class: "chart-total" }, totalText), wrap, toggle, table);
+}
+
+async function loadAnalytics() {
+  const a = await api(`/api/analytics?range=${range}`);
+  const t = a.totals;
+  $("#tiles").replaceChildren(
+    tile("Uptime", `${t.uptimePct}%`, `${t.onAirHours} hours on air`),
+    tile("Average viewers", a.hasViewerData ? String(t.avgViewers) : "—", a.hasViewerData ? `Peak ${t.peakViewers} · ${t.viewerHours} hours watched` : "No viewer data yet"),
+    tile("Chat", String(t.chatMessages), `${t.commands} commands · ${t.votes} votes`),
+    tile("Videos played", String(t.plays), `${t.restarts} restarts · ${t.errors} reconnects · ${t.alerts} live alerts`),
+  );
+  $("#viewer-note").hidden = a.hasViewerData;
+  $$("[data-chart]").forEach((card) => barChart(card, a.points, card.dataset.chart, a.step));
+  $("#top-items").replaceChildren(...(a.topItems.length
+    ? a.topItems.map((i) => el("tr", {}, el("td", {}, i.title), el("td", {}, String(i.airHours))))
+    : [el("tr", {}, el("td", { colspan: "2", class: "muted" }, "Nothing aired in this period yet."))]));
+}
+
+/* ---------- Team ---------- */
+async function loadTeam() {
+  if (!can("owner")) return;
+  const { users } = await api("/api/users");
+  $("#team-rows").replaceChildren(...users.map((u) => {
+    const role = el("select", { "aria-label": `Role for ${u.email}` },
+      ...["viewer", "editor", "owner"].map((r) => el("option", { value: r }, r[0].toUpperCase() + r.slice(1))));
+    role.value = u.role;
+    role.addEventListener("change", async () => {
+      try { await api(`/api/users/${u.id}`, { method: "PATCH", body: { role: role.value } }); $("#team-error").textContent = ""; }
+      catch (err) { $("#team-error").textContent = err.message; role.value = u.role; }
+    });
+    const isMe = me.user && me.user.id === u.id;
+    return el("tr", {},
+      el("td", {}, u.name, u.disabled ? el("span", { class: "err" }, "Turned off") : ""),
+      el("td", {}, u.email),
+      el("td", {}, role),
+      el("td", {}, u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : "Never"),
+      el("td", { class: "actions" },
+        el("button", { class: "btn btn-sm", onclick: async () => {
+          try { await api(`/api/users/${u.id}`, { method: "PATCH", body: { disabled: !u.disabled } }); loadTeam(); }
+          catch (err) { $("#team-error").textContent = err.message; }
+        } }, u.disabled ? "Turn on" : "Turn off"),
+        el("button", { class: "btn btn-sm btn-danger", onclick: async () => {
+          if (!confirm(`Remove ${u.email}? They're signed out everywhere.`)) return;
+          try { await api(`/api/users/${u.id}`, { method: "DELETE" }); loadTeam(); }
+          catch (err) { $("#team-error").textContent = err.message; }
+        } }, isMe ? "Leave" : "Remove"),
+      ),
+    );
+  }));
+}
+$("#invite-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/users", { method: "POST", body: { email: $("#invite-email").value, name: $("#invite-name").value, role: $("#invite-role").value } });
+    $("#invite-email").value = "";
+    $("#invite-name").value = "";
+    $("#team-error").textContent = "Added. They can sign in with their email now.";
+    loadTeam();
+  } catch (err) {
+    $("#team-error").textContent = err.message;
+  }
+});
+
+/* ---------- Account ---------- */
+async function renderAccount() {
+  me = await api("/api/me");
+  $("#account-info").textContent = me.user
+    ? `${me.user.name} · ${me.user.email} · ${me.role}`
+    : "You're signed in with the admin token, which has full access. Add your email on the Team tab to sign in with a code instead.";
+  $("#sessions").replaceChildren(...(me.sessions.length ? me.sessions.map((s) => el("li", {},
+    el("span", {}, `${s.current ? "This device · " : ""}${s.userAgent.split(") ")[0].replace("(", "") || "Unknown device"} · last used ${new Date(s.lastSeenAt).toLocaleString()}`),
+    s.current ? "" : el("button", { class: "btn btn-sm", onclick: async () => { await api(`/api/me/sessions/${s.id}`, { method: "DELETE" }); renderAccount(); } }, "Sign out"),
+  )) : [el("li", {}, "No email sign-ins for this login.")]));
+}
+
+/* ---------- Boot ---------- */
+async function boot() {
+  me = await api("/api/me");
+  $("#login").hidden = true;
+  $("#app").hidden = false;
+  applyRole();
+  if (can("editor")) {
+    settings = await api("/api/settings");
+    destDraft = structuredClone(settings.destinations);
+    fillSettings();
+    renderDestinations();
+  }
+  await Promise.all([loadStatus(), loadLibrary()]);
+}
+
+setInterval(() => { if (!$("#app").hidden) loadStatus(); }, 5000);
+setInterval(() => { if (!$("#app").hidden) renderStatus(); }, 1000);
+setInterval(() => { if (!$("#app").hidden && library.jobs.some((j) => j.status === "running")) loadLibrary(); }, 4000);
+
+boot().catch(() => showLogin());

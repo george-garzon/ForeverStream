@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="styles.css" />
+  <title>ForeverStream settings</title>
+</head>
+<body class="options">
+  <main class="card">
+    <h1><img src="icons/icon-48.png" width="32" height="32" alt="" /> ForeverStream Guide</h1>
+    <p class="muted">Point the extension at your self-hosted ForeverStream server.</p>
+    <form id="form">
+      <label>Server address
+        <input id="serverUrl" type="url" placeholder="https://stream.example.com" required />
+        <span class="hint">The address you open the dashboard at. Chrome asks you to allow access to it.</span>
+      </label>
+      <label>Admin token (optional)
+        <input id="adminToken" type="password" autocomplete="off" />
+        <span class="hint">Only needed for the Skip button. Kept on this device, not synced.</span>
+      </label>
+      <label class="check"><input id="notifyLive" type="checkbox" /> Notify me when the main channel goes live</label>
+      <label class="check"><input id="notifyItem" type="checkbox" /> Notify me when a new rerun starts</label>
+      <div class="actions">
+        <button class="btn btn-primary" type="submit">Save</button>
+        <button class="btn" type="button" id="test">Test connection</button>
+      </div>
+      <p class="small" id="result" role="status"></p>
+    </form>
+  </main>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

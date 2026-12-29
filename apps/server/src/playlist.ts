@@ -1,0 +1,164 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import type { PlayOrder } from "./config.js";
+import type { Library, LibraryItem } from "./library.js";
+
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const dateOf = (i: LibraryItem) => Date.parse(i.originalDate ?? i.addedAt) || 0;
+
+interface PlaylistState {
+  rotation: string[];
+  index: number;
+  queue: string[];
+  recent: string[];
+  current: { id: string; positionSec: number } | null;
+}
+
+/**
+ * Decides what plays next. Order of priority: the manual queue, then a vote winner, then the rotation.
+ * The rotation is rebuilt when it runs out (that is the loop) or when the order setting changes.
+ */
+export class Playlist {
+  private state: PlaylistState = { rotation: [], index: 0, queue: [], recent: [], current: null };
+  private file: string;
+  private builtFor: PlayOrder | null = null;
+  voteWinner: string | null = null;
+
+  constructor(private library: Library, dataDir: string, private getOrder: () => PlayOrder, private getRepeatGap: () => number) {
+    this.file = path.join(dataDir, "playlist.json");
+    if (existsSync(this.file)) {
+      try {
+        this.state = { ...this.state, ...JSON.parse(readFileSync(this.file, "utf8")) };
+      } catch {
+        /* start fresh */
+      }
+    }
+  }
+
+  get queue(): string[] {
+    return this.state.queue;
+  }
+
+  /** Where playback was when the server last stopped, so it can resume. */
+  get resumePoint(): { id: string; positionSec: number } | null {
+    return this.state.current;
+  }
+
+  savePosition(id: string, positionSec: number): void {
+    this.state.current = { id, positionSec: Math.max(0, Math.floor(positionSec)) };
+    this.persist();
+  }
+
+  enqueue(id: string): void {
+    if (!this.library.get(id)) throw new Error("Not found");
+    this.state.queue.push(id);
+    this.persist();
+  }
+
+  dequeue(index: number): void {
+    this.state.queue.splice(index, 1);
+    this.persist();
+  }
+
+  rebuild(): void {
+    const order = this.getOrder();
+    const items = this.library.playable();
+    let ids: string[];
+    switch (order) {
+      case "newest":
+        ids = [...items].sort((a, b) => dateOf(b) - dateOf(a)).map((i) => i.id);
+        break;
+      case "shuffle":
+        ids = shuffle(items).map((i) => i.id);
+        break;
+      case "smart-shuffle": {
+        // Least recently played first, with a little randomness inside each band.
+        const sorted = shuffle(items).sort((a, b) => (Date.parse(a.lastPlayedAt ?? "") || 0) - (Date.parse(b.lastPlayedAt ?? "") || 0));
+        ids = sorted.map((i) => i.id);
+        break;
+      }
+      default:
+        ids = [...items].sort((a, b) => dateOf(a) - dateOf(b)).map((i) => i.id);
+    }
+    this.state.rotation = ids;
+    this.state.index = 0;
+    this.builtFor = order;
+    this.persist();
+  }
+
+  private ensureRotation(): void {
+    if (this.builtFor !== this.getOrder() || this.state.rotation.length === 0) this.rebuild();
+  }
+
+  private isPlayable(id: string): boolean {
+    const item = this.library.get(id);
+    return !!item && item.enabled && !item.error && item.durationSec > 0;
+  }
+
+  private tooRecent(id: string): boolean {
+    const gap = Math.floor(this.library.playable().length * this.getRepeatGap());
+    return gap > 0 && this.state.recent.slice(-gap).includes(id);
+  }
+
+  /** Look ahead without consuming. */
+  peek(): LibraryItem | null {
+    for (const id of this.state.queue) if (this.isPlayable(id)) return this.library.get(id)!;
+    if (this.voteWinner && this.isPlayable(this.voteWinner)) return this.library.get(this.voteWinner)!;
+    this.ensureRotation();
+    const { rotation, index } = this.state;
+    for (let k = 0; k < rotation.length; k++) {
+      const id = rotation[(index + k) % rotation.length];
+      if (this.isPlayable(id)) return this.library.get(id)!;
+    }
+    return null;
+  }
+
+  /** Take the next item and advance. */
+  next(): LibraryItem | null {
+    while (this.state.queue.length) {
+      const id = this.state.queue.shift()!;
+      if (this.isPlayable(id)) return this.took(id);
+    }
+    if (this.voteWinner) {
+      const id = this.voteWinner;
+      this.voteWinner = null;
+      if (this.isPlayable(id)) return this.took(id);
+    }
+    this.ensureRotation();
+    for (let attempts = 0; attempts < 2; attempts++) {
+      const { rotation } = this.state;
+      while (this.state.index < rotation.length) {
+        const id = rotation[this.state.index++];
+        if (this.isPlayable(id) && (this.getOrder() !== "smart-shuffle" || !this.tooRecent(id) || rotation.length < 3)) {
+          return this.took(id);
+        }
+      }
+      this.rebuild(); // end of the library: loop around
+    }
+    return null;
+  }
+
+  /** Random playable candidates for a chat vote, excluding the given id. */
+  candidates(count: number, exclude: string | null): LibraryItem[] {
+    return shuffle(this.library.playable().filter((i) => i.id !== exclude)).slice(0, count);
+  }
+
+  private took(id: string): LibraryItem {
+    this.state.recent.push(id);
+    this.state.recent = this.state.recent.slice(-500);
+    this.persist();
+    return this.library.get(id)!;
+  }
+
+  private persist(): void {
+    writeFileSync(this.file, JSON.stringify(this.state));
+  }
+}
