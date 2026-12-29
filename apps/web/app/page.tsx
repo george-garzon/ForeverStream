@@ -289,6 +289,7 @@ export default function Home() {
               </li>
             ))}
           </ul>
+          <p className="hero-credit" style={{ textAlign: "center", marginTop: 32 }}>Also coming to the Mac app: sending your live stream straight from OBS.</p>
         </div>
       </section>
 

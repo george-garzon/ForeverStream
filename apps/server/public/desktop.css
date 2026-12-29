@@ -183,3 +183,6 @@ html.desktop {
 .desktop .channel-name { flex: 1; min-width: 0; }
 .watching { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 20px; margin-left: 8px; padding: 0 8px; border-radius: 10px; font: 600 12px/1 var(--sans); }
 .watching::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+
+.desktop .soon { padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.desktop #vod-form [hidden] { display: none; }

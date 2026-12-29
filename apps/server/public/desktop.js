@@ -163,6 +163,25 @@ function start() {
     steps.hidden = ready.videos === null || ready.place === null || (ready.videos && ready.place);
   }
 
+  /* ---------- OBS on Mac: coming soon ---------- */
+  // The Mac app's ffmpeg has no SRT, which OBS uses to send a stream here. Show that instead of settings that can't work.
+  if (mac) {
+    const soon = () => make("span", "soon", { textContent: "Coming soon" });
+    const live = $("#onair-form").elements;
+    const obs = $('option[value="obs"]', live["live.source"]);
+    obs.disabled = true;
+    obs.textContent = "Straight from OBS (coming soon)";
+    live["live.enabled"].addEventListener("change", () => {
+      if (live["live.enabled"].checked && live["live.source"].value === "obs") live["live.source"].value = "link";
+    });
+    const record = $("#vod-form").elements;
+    record.enabled.disabled = true;
+    record.enabled.closest("label").append(" ", soon());
+    for (const input of [$("#vod-obs-url"), record["ingest.port"], record["ingest.passphrase"], record["ingest.latencyMs"]]) input.closest("label").hidden = true;
+    $("#relay-list").closest(".card").hidden = true;
+    record.enabled.closest(".card").querySelector("p").textContent = "Recording straight from OBS isn't ready on Mac yet. For now, let OBS save to a folder and add that folder in the Library. New recordings show up a minute or two after they finish.";
+  }
+
   /* ---------- Appearance ---------- */
   // The app itself switches theme, so the window frame, menus and dialogs change with the page.
   if (native?.theme) {
