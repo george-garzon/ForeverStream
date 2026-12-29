@@ -102,7 +102,7 @@ export const DEFAULT_SETTINGS: Settings = {
     offline: "{main} is offline right now. You're watching a rerun. Follow to get notified!",
     voteOpen: "Vote for what plays next! {options}. Type !vote and a number.",
     voteCounted: "Vote counted. Option {leader} leads with {votes} votes.",
-    commands: "Commands: !now, !next, !live, !vote <number>",
+    commands: "Commands: !now, !next, !live, !vote <number>, !clip",
   },
 };
 

@@ -102,6 +102,22 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
       </ol>
       <p>Chat commands: <code className="inline">!now</code>, <code className="inline">!next</code>, <code className="inline">!live</code>, <code className="inline">!vote</code> and, for moderators, <code className="inline">!skip</code>. Every reply is a template you can rewrite.</p>
 
+      <h2 id="clips">Auto clips (preview)</h2>
+      <p>
+        An optional worker finds moments in a channel&apos;s past streams from volume spikes and, when a chat log sits next to the video, chat
+        spikes. It renders them as vertical clips with your webcam on top and the stream below, and puts them in a review queue on the Clips tab.
+        Approved clips can be posted to YouTube Shorts with your own Google OAuth app. Posting is off until you turn it on.
+      </p>
+      <pre className="code">{`# apps/server/.env
+CLIPPER_URL=http://clipper:8090
+CLIPPER_TOKEN=a-long-random-string
+
+docker compose --profile clips up -d --build`}</pre>
+      <p>
+        The YouTube setup steps, chat log formats and licence notes are in <code className="inline">apps/clipper/README.md</code>. This is an
+        early version: tune the presets on your own streams before you trust its picks.
+      </p>
+
       <h2>Settings reference</h2>
       <table>
         <thead><tr><th>Setting</th><th>What it does</th></tr></thead>

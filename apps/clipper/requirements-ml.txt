@@ -1,0 +1,5 @@
+# Optional. Captions (faster-whisper) and webcam finding (MediaPipe). The clipper runs without them.
+faster-whisper==1.2.1
+mediapipe==1.5.0
+numpy
+pillow
