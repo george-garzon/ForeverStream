@@ -1,10 +1,17 @@
 // ForeverStream dashboard. Plain JS, no build step.
+// Open /?demo to preview the dashboard with sample data and no server calls.
+if (new URLSearchParams(location.search).has("demo")) await import("./demo.js");
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const TOKEN_KEY = "foreverstream.token";
 
 let token = localStorage.getItem(TOKEN_KEY) || "";
 let me = null;
+const CHANNEL_KEY = "foreverstream.channel";
+let channelId = localStorage.getItem(CHANNEL_KEY) || "";
+let channels = [];
+/** Turn /api/x into /api/channels/<current channel>/x. */
+const ch = (p) => `/api/channels/${encodeURIComponent(channelId)}${p.slice(4)}`;
 let settings = null;
 let library = { items: [], queue: [], jobs: [] };
 let status = null;
@@ -141,6 +148,7 @@ $$(".tabs button").forEach((b) =>
     if (b.dataset.tab === "library") loadLibrary();
     if (b.dataset.tab === "analytics") loadAnalytics();
     if (b.dataset.tab === "team") loadTeam();
+    if (b.dataset.tab === "channels") loadChannels();
     if (b.dataset.tab === "account") renderAccount();
   }),
 );
@@ -150,7 +158,7 @@ const STATE_TEXT = { stopped: "Stopped", starting: "Starting", "on-air": "On air
 
 async function loadStatus() {
   try {
-    const res = await fetch("/api/status");
+    const res = await fetch(ch("/api/status"));
     status = await res.json();
     statusFetchedAt = Date.now();
     renderStatus();
@@ -159,7 +167,7 @@ async function loadStatus() {
 
 function renderStatus() {
   if (!status) return;
-  $("#channel-name").textContent = status.name || "ForeverStream";
+
   const chip = $("#state-chip");
   chip.className = `chip ${status.state}`;
   $("#state-text").textContent = STATE_TEXT[status.state] || status.state;
@@ -193,7 +201,7 @@ $$("[data-control]").forEach((b) =>
     if (b.dataset.control === "stop" && !confirm("Stop streaming? Your channel goes offline.")) return;
     b.disabled = true;
     try {
-      status = await api(`/api/control/${b.dataset.control}`, { method: "POST" });
+      status = await api(ch(`/api/control/${b.dataset.control}`), { method: "POST" });
       statusFetchedAt = Date.now();
       renderStatus();
     } catch (err) {
@@ -209,7 +217,7 @@ function renderQueue() {
   $("#queue").replaceChildren(
     ...items.map((item, idx) =>
       el("li", {}, item.title, el("button", { class: "btn btn-sm btn-ghost", onclick: async () => {
-        await api(`/api/queue/${idx}`, { method: "DELETE" });
+        await api(ch(`/api/queue/${idx}`), { method: "DELETE" });
         loadLibrary();
       } }, "Remove")),
     ),
@@ -218,7 +226,7 @@ function renderQueue() {
 
 /* ---------- Library ---------- */
 async function loadLibrary() {
-  library = await api("/api/library");
+  library = await api(ch("/api/library"));
   renderLibrary();
   renderQueue();
   renderStingerOptions();
@@ -231,7 +239,7 @@ function renderLibrary() {
     ...rows.map((item) => {
       const toggle = el("input", { type: "checkbox", "aria-label": `Play ${item.title}`, disabled: !can("editor") });
       toggle.checked = item.enabled;
-      toggle.addEventListener("change", () => api(`/api/library/${item.id}`, { method: "PATCH", body: { enabled: toggle.checked } }).then(loadLibrary));
+      toggle.addEventListener("change", () => api(ch(`/api/library/${item.id}`), { method: "PATCH", body: { enabled: toggle.checked } }).then(loadLibrary));
       const title = el("td", {}, item.title, item.error ? el("span", { class: "err" }, item.error) : "");
       return el("tr", {},
         el("td", {}, toggle),
@@ -240,14 +248,14 @@ function renderLibrary() {
         el("td", {}, item.originalDate ? new Date(item.originalDate).toLocaleDateString() : "—"),
         el("td", {}, String(item.plays)),
         can("editor") ? el("td", { class: "actions" },
-          el("button", { class: "btn btn-sm", onclick: async () => { await api("/api/queue", { method: "POST", body: { id: item.id } }); loadLibrary(); } }, "Play next"),
+          el("button", { class: "btn btn-sm", onclick: async () => { await api(ch("/api/queue"), { method: "POST", body: { id: item.id } }); loadLibrary(); } }, "Play next"),
           el("button", { class: "btn btn-sm", onclick: async () => {
             const name = prompt("Title", item.title);
-            if (name) { await api(`/api/library/${item.id}`, { method: "PATCH", body: { title: name } }); loadLibrary(); }
+            if (name) { await api(ch(`/api/library/${item.id}`), { method: "PATCH", body: { title: name } }); loadLibrary(); }
           } }, "Rename"),
           el("button", { class: "btn btn-sm btn-danger", onclick: async () => {
             if (!confirm(`Remove "${item.title}" from the library? The file stays in the media folder.`)) return;
-            await api(`/api/library/${item.id}`, { method: "DELETE" });
+            await api(ch(`/api/library/${item.id}`), { method: "DELETE" });
             loadLibrary();
           } }, "Remove"),
         ) : el("td"),
@@ -260,7 +268,7 @@ function renderLibrary() {
 $("#scan").addEventListener("click", async (e) => {
   e.target.disabled = true;
   try {
-    const r = await api("/api/library/scan", { method: "POST" });
+    const r = await api(ch("/api/library/scan"), { method: "POST" });
     alert(`Scan finished: ${r.added} added, ${r.missing} missing.`);
     loadLibrary();
   } finally {
@@ -319,7 +327,7 @@ $$("[data-add-dest]").forEach((b) => b.addEventListener("click", () => {
 }));
 $("#save-dest").addEventListener("click", async () => {
   try {
-    settings = await api("/api/settings", { method: "PUT", body: { destinations: destDraft } });
+    settings = await api(ch("/api/settings"), { method: "PUT", body: { destinations: destDraft } });
     destDraft = structuredClone(settings.destinations);
     renderDestinations();
     $("#dest-saved").textContent = "Saved.";
@@ -363,7 +371,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
     setPath(patch, input.name, v);
   }
   try {
-    settings = await api("/api/settings", { method: "PUT", body: patch });
+    settings = await api(ch("/api/settings"), { method: "PUT", body: patch });
     fillSettings();
     $("#settings-saved").textContent = "Saved.";
   } catch (err) {
@@ -374,7 +382,7 @@ $("#settings-form").addEventListener("submit", async (e) => {
 
 $("#test-discord").addEventListener("click", async () => {
   try {
-    await api("/api/test/discord", { method: "POST" });
+    await api(ch("/api/test/discord"), { method: "POST" });
     alert("Test message sent. Check your Discord channel.");
   } catch (err) {
     alert(err.message);
@@ -470,7 +478,7 @@ function barChart(card, points, key, step) {
 }
 
 async function loadAnalytics() {
-  const a = await api(`/api/analytics?range=${range}`);
+  const a = await api(ch(`/api/analytics?range=${range}`));
   const t = a.totals;
   $("#tiles").replaceChildren(
     tile("Uptime", `${t.uptimePct}%`, `${t.onAirHours} hours on air`),
@@ -543,21 +551,92 @@ async function renderAccount() {
 }
 
 /* ---------- Boot ---------- */
-async function boot() {
-  me = await api("/api/me");
-  $("#login").hidden = true;
-  $("#app").hidden = false;
-  applyRole();
+async function loadChannels() {
+  ({ channels } = await api("/api/channels"));
+  if (!channels.some((c) => c.id === channelId)) channelId = channels[0]?.id || "";
+  localStorage.setItem(CHANNEL_KEY, channelId);
+  const sel = $("#channel-select");
+  sel.replaceChildren(...channels.map((c) => el("option", { value: c.id }, `${c.onAir ? "● " : ""}${c.name}`)));
+  sel.value = channelId;
+  renderChannelList();
+}
+
+function renderChannelList() {
+  $("#all-channels-card").hidden = channels.length < 2;
+  $("#all-channels").replaceChildren(...channels.map((c) => el("li", {},
+    el("button", { class: `channel-row${c.id === channelId ? " current" : ""}`, onclick: () => switchChannel(c.id) },
+      el("span", { class: `dot-sm ${c.state}` }),
+      el("strong", {}, c.name),
+      el("span", { class: "muted small" }, c.onAir ? (c.nowPlaying || "On air") : c.state === "stopped" ? "Stopped" : "Reconnecting"),
+    ))));
+  if (can("owner")) renderChannelAdmin();
+}
+
+async function switchChannel(id) {
+  channelId = id;
+  localStorage.setItem(CHANNEL_KEY, id);
+  $("#channel-select").value = id;
+  status = null;
+  await loadChannelData();
+  renderChannelList();
+}
+
+async function loadChannelData() {
   if (can("editor")) {
-    settings = await api("/api/settings");
+    settings = await api(ch("/api/settings"));
     destDraft = structuredClone(settings.destinations);
     fillSettings();
     renderDestinations();
   }
   await Promise.all([loadStatus(), loadLibrary()]);
+  const open = $(".tabs button[aria-selected=true]")?.dataset.tab;
+  if (open === "analytics") loadAnalytics();
 }
 
-setInterval(() => { if (!$("#app").hidden) loadStatus(); }, 5000);
+function renderChannelAdmin() {
+  $("#channel-admin").replaceChildren(...channels.map((c) => el("tr", {},
+    el("td", {}, c.name),
+    el("td", {}, el("code", {}, c.slug)),
+    el("td", {}, c.onAir ? "On air" : c.state === "stopped" ? "Stopped" : "Reconnecting"),
+    el("td", { class: "actions" },
+      el("button", { class: "btn btn-sm", onclick: async () => {
+        const name = prompt("Channel name", c.name);
+        if (!name) return;
+        try { await api(`/api/channels/${c.id}`, { method: "PATCH", body: { name } }); await loadChannels(); }
+        catch (err) { $("#channel-error").textContent = err.message; }
+      } }, "Rename"),
+      el("button", { class: "btn btn-sm btn-danger", onclick: async () => {
+        if (!confirm(`Remove "${c.name}"? Its settings and stats are set aside and its videos stay in the media folder.`)) return;
+        try { await api(`/api/channels/${c.id}`, { method: "DELETE" }); await loadChannels(); await switchChannel(channelId); }
+        catch (err) { $("#channel-error").textContent = err.message; }
+      } }, "Remove"),
+    ))));
+}
+
+$("#channel-select").addEventListener("change", (e) => switchChannel(e.target.value));
+$("#channel-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const created = await api("/api/channels", { method: "POST", body: { name: $("#channel-name").value } });
+    $("#channel-name").value = "";
+    $("#channel-error").textContent = `Created. Put its videos in the media folder under ${created.slug}/.`;
+    await loadChannels();
+    await switchChannel(created.id);
+  } catch (err) {
+    $("#channel-error").textContent = err.message;
+  }
+});
+
+async function boot() {
+  me = await api("/api/me");
+  $("#login").hidden = true;
+  $("#app").hidden = false;
+  applyRole();
+  await loadChannelData();
+}
+
+setInterval(() => { if (!$("#app").hidden && channelId) loadStatus(); }, 5000);
+setInterval(() => { if (!$("#app").hidden && channels.length > 1) loadChannels().catch(() => {}); }, 15000);
 setInterval(() => { if (!$("#app").hidden) renderStatus(); }, 1000);
 setInterval(() => { if (!$("#app").hidden && library.jobs.some((j) => j.status === "running")) loadLibrary(); }, 4000);
 

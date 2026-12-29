@@ -14,6 +14,10 @@
         <input id="serverUrl" type="url" placeholder="https://stream.example.com" required />
         <span class="hint">The address you open the dashboard at. Chrome asks you to allow access to it.</span>
       </label>
+      <label>Channel
+        <select id="channel"><option value="">The server's first channel</option></select>
+        <span class="hint">Servers can run several channels. Pick the one to follow. Save the address first to load the list.</span>
+      </label>
       <label>Admin token (optional)
         <input id="adminToken" type="password" autocomplete="off" />
         <span class="hint">Only needed for the Skip button. Kept on this device, not synced.</span>
