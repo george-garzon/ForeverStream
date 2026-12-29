@@ -6,6 +6,7 @@ dist/
 .env
 .env.local
 apps/server/data/
+apps/web/data/
 apps/server/media/
 taste/*/source.*
 .DS_Store

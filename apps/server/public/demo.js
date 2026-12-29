@@ -11,7 +11,7 @@
   const items = titles.map((t, i) => ({
     id: (0xa1b2c3d4e500 + i).toString(16),
     title: t,
-    source: { type: "file", path: `${t}.mp4` },
+    source: { type: "file", path: [`${t}.mp4`, `imports/${t}.mp4`, `sync/my-past-broadcasts/${t}.mp4`, `vods/${t}.mp4`][i % 4] },
     durationSec: 3600 + i * 1730,
     addedAt: iso(40 * 86400_000),
     originalDate: iso((60 - i * 6) * 86400_000),
@@ -90,6 +90,44 @@
       hasViewerData: true,
     };
   }
+  const monetization = () => {
+    const r = (metric, label, target, value, source, window) => ({ metric, label, target, value, source: value === null ? null : source, window, share: value === null ? null : Math.min(1, value / target), met: value !== null && value >= target });
+    const yt = { label: "YouTube Partner Program overview", url: "https://support.google.com/youtube/answer/72851" };
+    const tw = { label: "Twitch Affiliate Program FAQ", url: "https://help.twitch.tv/s/article/twitch-affiliate-program-faq" };
+    const either = (hours, shorts) => ({ anyOf: [r("watchHours12mo", "Public watch hours", hours, 2140, "manual", "in the last 12 months"), r("shortsViews90d", "Shorts views", shorts, null, null, "in the last 90 days")] });
+    return {
+      checkedAt: "2026-12-29", platforms: ["twitch", "youtube"], historyDays: 90, earningsReadAt: iso(4 * 60_000),
+      policy: [
+        { id: "twitch-rerun-title", platform: "twitch", severity: "warn", title: "Twitch asks reruns to start the title with [Rerun]", detail: "This channel's titles start with \"[24/7 Rerun] {title}\". Twitch's help page asks for \"[Rerun]\" at the very start of the title of any pre-recorded stream.", fix: { label: "Start titles with [Rerun]", patch: {} }, source: { label: "On-Demand Content on Twitch", url: "https://help.twitch.tv/s/article/video-on-demand" } },
+        { id: "youtube-archive", platform: "youtube", severity: "warn", title: "YouTube may not save broadcasts longer than 12 hours", detail: "This channel restarts every 47.5 hours. YouTube says a live stream over 12 hours \"may not be captured at all\", and watch hours from a live stream that isn't saved as a video don't count toward the Partner Program.", fix: { label: "Restart every 11.5 hours", patch: {} }, source: { label: "Archive live streams", url: "https://support.google.com/youtube/answer/6247592" } },
+        { id: "twitch-rerun-label", platform: "twitch", severity: "check", title: "Tick Rerun in Twitch's Edit Stream Info", detail: "Twitch also asks you to tick the Rerun box and to start your go-live notification with [Rerun]. ForeverStream doesn't set either of these, so do it once in your Twitch dashboard.", source: { label: "On-Demand Content on Twitch", url: "https://help.twitch.tv/s/article/video-on-demand" } },
+      ],
+      progress: {
+        twitch: [{ id: "twitch-affiliate", name: "Twitch Affiliate", unlocks: "Payouts from subs, Bits and ads", upcoming: false, eligible: true, alsoNeeded: ["Two-factor authentication on the Twitch account"], sources: [tw], requirements: [
+          r("followers", "Followers", 25, 212, "twitch"), r("hoursStreamed30d", "Hours streamed", 4, 701.3, "measured", "in the last 30 days"),
+          r("daysStreamed30d", "Days streamed", 4, 30, "measured", "in the last 30 days"), r("viewerDays30d", "Days with 3 or more average viewers", 4, 30, "measured", "in the last 30 days")] }],
+        youtube: [
+          { id: "youtube-early", name: "YouTube Partner Program, early features", unlocks: "Channel memberships, Super Chat, Super Stickers, Super Thanks and Shopping", upcoming: false, eligible: false, alsoNeeded: [], sources: [yt], requirements: [r("subscribers", "Subscribers", 500, 640, "youtube"), r("publicUploads90d", "Public uploads", 3, 9, "manual", "in the last 90 days"), either(3000, 3000000)] },
+          { id: "youtube-ads-2027", name: "YouTube Partner Program, ad revenue from 1 February 2027", unlocks: "A share of ad and YouTube Premium revenue", upcoming: true, effectiveFrom: "2027-02-01", appliesTo: "New applicants.", eligible: false, alsoNeeded: [], sources: [yt], requirements: [r("subscribers", "Subscribers", 1000, 640, "youtube"), either(8000, 20000000)] },
+        ],
+      },
+      earnings: [
+        { platform: "youtube", account: "Night Owl Reruns", counts: {}, lines: [
+          { label: "Super Chat and Super Stickers, last 30 days", value: "USD 48.50 from 11", status: "ok", note: "What viewers paid, before YouTube's share. Totals are per currency." },
+          { label: "Ad and Premium revenue", value: null, status: "needs-permission", note: "YouTube shares revenue only through its Analytics API, with a separate monetary reporting permission and only for channels already in the Partner Program." } ] },
+        { platform: "twitch", account: "nightowl_247", counts: {}, lines: [
+          { label: "Subscriptions", value: "14 subs, 16 sub points", status: "ok", note: "Includes gifted subs." },
+          { label: "Bits cheered this month", value: null, status: "needs-permission", note: "The Twitch token in Settings needs the bits:read permission." },
+          { label: "Ad revenue and payouts", value: null, status: "not-offered", note: "Twitch's API has no revenue, ad earnings or payout data." } ] },
+      ],
+      inputs: { youtube: { watchHours12mo: 2140, publicUploads90d: 9 }, twitch: {}, kick: {} },
+      manualFields: {
+        youtube: [{ metric: "watchHours12mo", label: "Public watch hours, last 12 months", hint: "YouTube Studio > Earn" }, { metric: "shortsViews90d", label: "Shorts views, last 90 days", hint: "YouTube Studio > Earn" }, { metric: "publicUploads90d", label: "Public uploads, last 90 days", hint: "YouTube Studio > Earn" }],
+        twitch: [{ metric: "followers", label: "Followers", hint: "Filled in from Twitch when it's connected in Settings" }],
+        kick: [],
+      },
+    };
+  };
   const signedOut = location.hash === "#sign-in";
   const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
   window.fetch = (input, init = {}) => {
@@ -112,9 +150,62 @@
       { id: "aaaaaaaaaaaaaaaa", createdAt: iso(3 * 86400_000), lastSeenAt: iso(60_000), userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) Chrome", current: true },
       { id: "bbbbbbbbbbbbbbbb", createdAt: iso(12 * 86400_000), lastSeenAt: iso(30 * H), userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2) Safari", current: false },
     ] });
+    if (p === "/api/vods/settings") return json({ error: "Saving is off in the demo." }, 400);
+    if (p === "/api/vods") {
+      const step = (status, detail = "", url) => ({ status, detail, ...(url ? { url } : {}) });
+      return json({
+        live: { id: "v0", since: Date.now() - 2.3 * H, bytes: 4.1e9 },
+        ports: [9001],
+        obsUrl: "srt://your-server:9000?passphrase=demo-passphrase-123&pbkeylen=32&latency=300000",
+        settings: {
+          enabled: true, ingest: { port: 9000, passphrase: "••••••••", latencyMs: 300 },
+          relay: [{ id: "r1", platform: "twitch", name: "Twitch", url: "rtmp://live.twitch.tv/app", key: "••••••••", enabled: true }],
+          minDurationSec: 120, titleTemplate: "{title}", normalize: false, library: true, inbox: true, deleteLocalAfterUpload: false,
+          youtube: { enabled: true, clientId: "1234-demo.apps.googleusercontent.com", clientSecret: "••••••••", refreshToken: "••••••••", playlistId: "PLdemo", privacy: "unlisted", titleTemplate: "{title} | {date}", descriptionTemplate: "Streamed live on {date}.", categoryId: "20" },
+          s3: { enabled: false, endpoint: "", region: "auto", bucket: "", accessKeyId: "", secretAccessKey: "", prefix: "vods/", pathStyle: true },
+        },
+        history: [
+          { id: "a1b2c3d4", source: "recording", title: "Late night ranked grind", startedAt: iso(26 * H), endedAt: iso(21 * H), durationSec: 5 * 3600 + 312, sizeBytes: 9.2e9, file: null, status: "done",
+            steps: { mp4: step("done", "Copied into MP4 without re-encoding"), youtube: step("done", "Uploaded as unlisted and added to the playlist", "https://www.youtube.com/"), storage: step("skipped", "Off"), library: step("done", "Added to the 24/7 library") } },
+          { id: "e5f6a7b8", source: "inbox", title: "Charity marathon part 2", startedAt: iso(50 * H), endedAt: iso(50 * H), durationSec: 3 * 3600 + 1800, sizeBytes: 6.4e9, file: null, status: "failed",
+            steps: { mp4: step("done", "Copied into MP4 without re-encoding"), youtube: step("failed", "YouTube said: quotaExceeded"), storage: step("skipped", "Off"), library: step("done", "Added to the 24/7 library") } },
+        ],
+      });
+    }
+    if (p === "/api/sources") {
+      if (method !== "GET") return json({ error: "Saving is off in the demo." }, 400);
+      return json({ sources: [
+        { id: "s1", name: "My past broadcasts", kind: "platform", enabled: true, platform: "twitch", username: "nightowl", url: "", remote: "", everyMinutes: 360, maxItems: 20,
+          s3: { endpoint: "", region: "auto", bucket: "", prefix: "", accessKeyId: "", secretAccessKey: "", pathStyle: true },
+          lastRunAt: iso(2 * H), lastOk: true, lastResult: "Fetched 2 new videos, 2 added to the library", running: false, folder: "sync/my-past-broadcasts" },
+        { id: "s2", name: "Drive highlights", kind: "rclone", enabled: true, platform: "twitch", username: "", url: "", remote: "gdrive:Highlights", everyMinutes: 720, maxItems: 20,
+          s3: { endpoint: "", region: "auto", bucket: "", prefix: "", accessKeyId: "", secretAccessKey: "", pathStyle: true },
+          lastRunAt: iso(5 * H), lastOk: true, lastResult: "Up to date", running: false, folder: "sync/drive-highlights" },
+      ] });
+    }
     if (p === "/api/settings") return json(settings);
+    if (p === "/api/onair") {
+      if (method !== "GET") return json({ error: "Saving is off in the demo." }, 400);
+      return json({
+        live: false, fontFound: true, copyMode: false, recorderOn: true, timeZone: "America/New_York", images: ["sponsor.png"],
+        block: { id: "b1", name: "Evening highlights", days: [1, 2, 3, 4, 5], start: "18:00", end: "23:00", folder: "highlights", order: "shuffle", cutIn: false },
+        settings: {
+          live: { enabled: true, source: "obs", link: "", checkSec: 60, title: "🔴 LIVE now" },
+          schedule: { enabled: true, blocks: [
+            { id: "b1", name: "Evening highlights", days: [1, 2, 3, 4, 5], start: "18:00", end: "23:00", folder: "highlights", order: "shuffle", cutIn: false },
+            { id: "b2", name: "Overnight full streams", days: [0, 1, 2, 3, 4, 5, 6], start: "23:00", end: "07:00", folder: "", order: "smart-shuffle", cutIn: true },
+          ] },
+          overlays: {
+            nowPlaying: { enabled: true, text: "{title} · {date}", corner: "bottom-left", size: 34 },
+            countdown: { enabled: true, text: "Live in {countdown}", times: ["Mon 19:00", "Thu 19:00"], withinHours: 24, corner: "top-right", size: 34 },
+            image: { enabled: false, file: "sponsor.png", corner: "top-left", widthPct: 18, everyMin: 10, forSec: 20 },
+          },
+        },
+      });
+    }
     if (p === "/api/library") return json({ items, queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));
+    if (p === "/api/monetization") return json(monetization());
     if (p === "/api/users") return method === "GET" ? json({ users }) : json({ error: "Adding people is off in the demo." }, 400);
     if (p.startsWith("/api/clips")) return json({ error: "Auto clips needs its own service, so it isn't in this demo." }, 503);
     if (p === "/api/logs") return json({ logs: [

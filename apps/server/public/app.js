@@ -174,6 +174,8 @@ $$(".tabs button").forEach((b) =>
     if (b.dataset.tab === "logs") loadLogs();
     if (b.dataset.tab === "library") loadLibrary();
     if (b.dataset.tab === "analytics") loadAnalytics();
+    if (b.dataset.tab === "uploads") loadVods();
+    if (b.dataset.tab === "onair") loadOnAir();
     if (b.dataset.tab === "team") loadTeam();
     if (b.dataset.tab === "channels") loadChannels();
     if (b.dataset.tab === "clips") loadClips();
@@ -259,6 +261,46 @@ async function loadLibrary() {
   renderLibrary();
   renderQueue();
   renderStingerOptions();
+  loadSources().catch(() => {});
+}
+
+/** Where a video came from, for the filter: the folder it sits in, or a link. */
+function originOf(item) {
+  if (item.source.type === "url") return "Link";
+  const parts = item.source.path.split(/[\\/]/);
+  if (parts[0] === "imports") return "Imported";
+  if (parts[0] === "vods") return "Recorded";
+  if (parts[0] === "sync" && parts.length > 2) return `Synced: ${parts[1]}`;
+  return "Folder";
+}
+function filteredLibrary() {
+  const text = $("#f-text").value.trim().toLowerCase();
+  const from = $("#f-from").value ? Date.parse($("#f-from").value) : null;
+  const to = $("#f-to").value ? Date.parse($("#f-to").value) + 86400_000 : null;
+  const origin = $("#f-origin").value;
+  const state = $("#f-state").value;
+  const [minLen, maxLen] = ($("#f-length").value || "-").split("-").map((v) => (v ? Number(v) * 60 : null));
+  return library.items.filter((item) => {
+    const when = Date.parse(item.originalDate || item.addedAt) || 0;
+    if (text && !item.title.toLowerCase().includes(text)) return false;
+    if (from !== null && when < from) return false;
+    if (to !== null && when >= to) return false;
+    if (origin && originOf(item) !== origin) return false;
+    if (state === "on" && !item.enabled) return false;
+    if (state === "off" && item.enabled) return false;
+    if (state === "never" && item.plays > 0) return false;
+    if (state === "error" && !item.error) return false;
+    if (minLen !== null && item.durationSec < minLen) return false;
+    if (maxLen !== null && item.durationSec >= maxLen) return false;
+    return true;
+  });
+}
+function renderOriginOptions() {
+  const sel = $("#f-origin");
+  const current = sel.value;
+  const origins = [...new Set(library.items.map(originOf))].sort();
+  sel.replaceChildren(el("option", { value: "" }, "Anywhere"), ...origins.map((o) => el("option", { value: o }, o)));
+  sel.value = origins.includes(current) ? current : "";
 }
 
 function renderFolders() {
@@ -289,8 +331,15 @@ $("#add-folder").addEventListener("click", async () => {
 
 function renderLibrary() {
   if (me?.desktop) renderFolders();
-  const rows = [...library.items].sort((a, b) => (Date.parse(a.originalDate || a.addedAt) || 0) - (Date.parse(b.originalDate || b.addedAt) || 0));
-  $("#library-empty").hidden = rows.length > 0;
+  renderOriginOptions();
+  const shown = filteredLibrary();
+  const rows = [...shown].sort((a, b) => (Date.parse(a.originalDate || a.addedAt) || 0) - (Date.parse(b.originalDate || b.addedAt) || 0));
+  $("#library-empty").hidden = library.items.length > 0;
+  const on = library.items.filter((i) => i.enabled).length;
+  $("#lib-count").textContent = library.items.length
+    ? `Showing ${shown.length} of ${library.items.length}. ${on} turned on for the rotation.`
+    : "";
+  $("#bulk-on").disabled = $("#bulk-off").disabled = shown.length === 0;
   $("#library-rows").replaceChildren(
     ...rows.map((item) => {
       const toggle = el("input", { type: "checkbox", "aria-label": `Play ${item.title}`, disabled: !can("editor") });
@@ -303,6 +352,7 @@ function renderLibrary() {
         title,
         el("td", {}, fmt(item.durationSec)),
         el("td", {}, item.originalDate ? new Date(item.originalDate).toLocaleDateString() : "—"),
+        el("td", { class: "muted small" }, originOf(item)),
         el("td", {}, String(item.plays)),
         can("editor") ? el("td", { class: "actions" },
           el("button", { class: "btn btn-sm", onclick: async () => { await api(ch("/api/queue"), { method: "POST", body: { id: item.id } }); loadLibrary(); } }, "Play next"),
@@ -322,6 +372,111 @@ function renderLibrary() {
   emit("library", library);
   $("#jobs").replaceChildren(...library.jobs.slice(0, 5).map((j) => el("li", {}, `${j.status === "running" ? "Downloading" : j.status === "done" ? "Done" : "Failed"}: ${j.url} · ${j.message}`)));
 }
+for (const id of ["#f-text", "#f-from", "#f-to", "#f-origin", "#f-state", "#f-length"]) $(id).addEventListener("input", () => renderLibrary());
+$("#f-clear").addEventListener("click", () => {
+  for (const id of ["#f-text", "#f-from", "#f-to", "#f-origin", "#f-state", "#f-length"]) $(id).value = "";
+  renderLibrary();
+});
+async function bulkEnable(enabled) {
+  const ids = filteredLibrary().map((i) => i.id);
+  if (!ids.length) return;
+  if (!confirm(`${enabled ? "Turn on" : "Turn off"} ${ids.length} ${ids.length === 1 ? "video" : "videos"}?`)) return;
+  try {
+    await api(ch("/api/library/bulk"), { method: "POST", body: { ids, enabled } });
+    loadLibrary();
+  } catch (err) {
+    alert(err.message);
+  }
+}
+$("#bulk-on").addEventListener("click", () => bulkEnable(true));
+$("#bulk-off").addEventListener("click", () => bulkEnable(false));
+
+/* ---------- Automatic sources ---------- */
+let sourcesDraft = [];
+const KIND_TEXT = { platform: "Past broadcasts", playlist: "Playlist or channel link", s3: "S3 folder", rclone: "rclone folder" };
+async function loadSources() {
+  if (!can("editor")) return;
+  const { sources } = await api(ch("/api/sources"));
+  sourcesDraft = sources;
+  renderSources();
+}
+function renderSources() {
+  const list = $("#source-list");
+  list.replaceChildren();
+  if (!sourcesDraft.length) list.append(el("p", { class: "muted" }, "No automatic sources yet."));
+  sourcesDraft.forEach((src, i) => {
+    const field = (label, getter, setter, props = {}, hint = "") => {
+      const input = el("input", props);
+      if (props.type === "checkbox") input.checked = !!getter();
+      else input.value = getter() ?? "";
+      input.addEventListener("input", () => setter(props.type === "checkbox" ? input.checked : props.type === "number" ? Number(input.value) : input.value));
+      input.addEventListener("change", () => setter(props.type === "checkbox" ? input.checked : props.type === "number" ? Number(input.value) : input.value));
+      return props.type === "checkbox"
+        ? el("label", { class: "check" }, input, " ", label)
+        : el("label", {}, label, " ", input, hint ? el("span", { class: "hint" }, hint) : "");
+    };
+    const fields = [field("Name", () => src.name, (v) => (src.name = v))];
+    if (src.kind === "platform") {
+      const sel = el("select", {}, el("option", { value: "twitch" }, "Twitch"), el("option", { value: "youtube" }, "YouTube"), el("option", { value: "kick" }, "Kick (not supported)"));
+      sel.value = src.platform;
+      sel.addEventListener("change", () => { src.platform = sel.value; renderSources(); });
+      fields.push(el("label", {}, "Platform ", sel, src.platform === "kick" ? el("span", { class: "hint" }, "Kick has no past broadcasts page tools can read. Import Kick VODs one link at a time instead.") : ""));
+      fields.push(field("Your channel name", () => src.username, (v) => (src.username = v), { autocomplete: "off", placeholder: "yourname" }));
+    }
+    if (src.kind === "playlist") fields.push(field("Playlist or channel link", () => src.url, (v) => (src.url = v), { type: "url", placeholder: "https://www.youtube.com/playlist?list=…" }));
+    if (src.kind === "s3") {
+      fields.push(
+        field("Endpoint", () => src.s3.endpoint, (v) => (src.s3.endpoint = v), { type: "url", placeholder: "https://s3.us-east-1.amazonaws.com" }),
+        field("Region", () => src.s3.region, (v) => (src.s3.region = v)),
+        field("Bucket", () => src.s3.bucket, (v) => (src.s3.bucket = v)),
+        field("Folder (prefix)", () => src.s3.prefix, (v) => (src.s3.prefix = v), { placeholder: "streams/" }),
+        field("Access key ID", () => src.s3.accessKeyId, (v) => (src.s3.accessKeyId = v), { autocomplete: "off" }),
+        field("Secret access key", () => src.s3.secretAccessKey, (v) => (src.s3.secretAccessKey = v), { type: "password", autocomplete: "off" }),
+        field("Path-style addresses (MinIO and most self-hosted storage)", () => src.s3.pathStyle, (v) => (src.s3.pathStyle = v), { type: "checkbox" }),
+      );
+    }
+    if (src.kind === "rclone") fields.push(field("Remote and folder", () => src.remote, (v) => (src.remote = v), { placeholder: "gdrive:Streams" }, "Set the remote up first with rclone config. See the self-host guide."));
+    fields.push(field("Check every (minutes)", () => src.everyMinutes, (v) => (src.everyMinutes = v), { type: "number", min: 15, max: 10080 }));
+    if (src.kind !== "rclone") fields.push(field(src.kind === "s3" ? "Most files per check" : "Keep the newest", () => src.maxItems, (v) => (src.maxItems = v), { type: "number", min: 1, max: 500 }));
+    const status = src.lastRunAt
+      ? `${src.running ? "Checking now. " : ""}Last checked ${new Date(src.lastRunAt).toLocaleString()}: ${src.lastResult}`
+      : src.running ? "Checking now." : "Not checked yet.";
+    list.append(el("div", { class: "source" },
+      el("div", { class: "row between wrap-row" },
+        el("strong", {}, KIND_TEXT[src.kind] || src.kind),
+        el("div", { class: "row gap" },
+          field("On", () => src.enabled, (v) => (src.enabled = v), { type: "checkbox" }),
+          src.id && src.lastRunAt !== undefined ? el("button", { class: "btn btn-sm", type: "button", onclick: async () => {
+            try { await api(ch(`/api/sources/${src.id}/run`), { method: "POST" }); setTimeout(loadSources, 1500); } catch (err) { alert(err.message); }
+          } }, "Check now") : "",
+          el("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => { sourcesDraft.splice(i, 1); renderSources(); } }, "Remove"),
+        ),
+      ),
+      el("div", { class: "fields" }, ...fields),
+      el("div", { class: `source-status${src.lastOk === false ? " bad" : ""}` }, status, src.folder ? ` Files go in ${src.folder}.` : ""),
+    ));
+  });
+}
+$$("[data-add-source]").forEach((b) => b.addEventListener("click", () => {
+  const kind = b.dataset.addSource;
+  sourcesDraft.push({
+    id: "", kind, enabled: true, name: kind === "platform" ? "My past broadcasts" : KIND_TEXT[kind], url: "", platform: "twitch", username: "",
+    remote: "", everyMinutes: 360, maxItems: 20, lastRunAt: null, lastOk: null, lastResult: "",
+    s3: { endpoint: "", region: "auto", bucket: "", prefix: "", accessKeyId: "", secretAccessKey: "", pathStyle: true },
+  });
+  renderSources();
+}));
+$("#save-sources").addEventListener("click", async () => {
+  try {
+    const { sources } = await api(ch("/api/sources"), { method: "PUT", body: { sources: sourcesDraft } });
+    sourcesDraft = sources;
+    renderSources();
+    $("#sources-saved").textContent = "Saved. New sources are checked within a minute.";
+  } catch (err) {
+    $("#sources-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#sources-saved").textContent = ""), 5000);
+});
 
 $("#scan").addEventListener("click", async (e) => {
   e.target.disabled = true;
@@ -339,7 +494,7 @@ $("#add-form").addEventListener("submit", async (e) => {
   const url = $("#add-url").value.trim();
   const mode = $("#add-mode").value;
   try {
-    await api(mode === "import" ? "/api/library/import" : "/api/library/url", { method: "POST", body: { url } });
+    await api(ch(mode === "import" ? "/api/library/import" : "/api/library/url"), { method: "POST", body: { url } });
     $("#add-url").value = "";
     loadLibrary();
   } catch (err) {
@@ -356,11 +511,10 @@ const PRESETS = {
 };
 let destDraft = [];
 
-function renderDestinations() {
-  const list = $("#dest-list");
+function renderDestinations(list = $("#dest-list"), draft = destDraft, empty = "No destinations yet. Add the channel you'll use for reruns.") {
   list.replaceChildren();
-  if (!destDraft.length) list.append(el("p", { class: "muted" }, "No destinations yet. Add the channel you'll use for reruns."));
-  destDraft.forEach((d, i) => {
+  if (!draft.length) list.append(el("p", { class: "muted" }, empty));
+  draft.forEach((d, i) => {
     const node = $("#dest-template").content.firstElementChild.cloneNode(true);
     $(".dest-platform", node).textContent = PRESETS[d.platform]?.name || d.platform;
     const bind = (cls, key, prop = "value") => {
@@ -374,7 +528,7 @@ function renderDestinations() {
     bind(".dest-key", "key");
     bind(".dest-enabled", "enabled", "checked");
     if (d.platform === "kick") $(".dest-url", node).placeholder = "rtmps://… from your Kick dashboard";
-    $(".dest-remove", node).addEventListener("click", () => { destDraft.splice(i, 1); renderDestinations(); });
+    $(".dest-remove", node).addEventListener("click", () => { draft.splice(i, 1); renderDestinations(list, draft, empty); });
     list.append(node);
   });
 }
@@ -447,6 +601,186 @@ $("#test-discord").addEventListener("click", async () => {
     alert(err.message);
   }
 });
+
+
+
+/* ---------- On air: live relay, schedule, overlays ---------- */
+let onair = null;
+let blocksDraft = [];
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const CORNER_TEXT = { "top-left": "Top left", "top-right": "Top right", "bottom-left": "Bottom left", "bottom-right": "Bottom right" };
+const ORDER_TEXT = { "": "Same as the channel", sequential: "Oldest to newest", newest: "Newest to oldest", shuffle: "Shuffle", "smart-shuffle": "Smart shuffle" };
+for (const sel of $$("[data-corner]")) sel.replaceChildren(...Object.entries(CORNER_TEXT).map(([v, t]) => el("option", { value: v }, t)));
+
+async function loadOnAir() {
+  onair = await api(ch("/api/onair"));
+  fillOnAir();
+}
+function fillOnAir() {
+  const s = onair.settings;
+  const img = $("#overlay-image");
+  img.replaceChildren(el("option", { value: "" }, onair.images.length ? "Pick an image" : "No images yet"), ...onair.images.map((f) => el("option", { value: f }, f)));
+  for (const input of $$("#onair-form [name]")) {
+    const v = getPath(s, input.name);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = v ?? "";
+  }
+  $("#countdown-times").value = s.overlays.countdown.times.join(", ");
+  $("#onair-live-state").textContent = onair.live
+    ? "You're live: the channel is playing your live stream now."
+    : s.live.enabled && s.live.source === "obs" && !onair.recorderOn
+      ? "Turn on recording on the Uploads tab, so the server can receive your stream from OBS."
+      : "";
+  $("#onair-block-now").textContent = onair.block ? `On now: ${onair.block.name}.` : s.schedule.enabled ? "No block is on right now." : "";
+  $("#onair-schedule-hint").textContent = `During a block, only videos from its folder play. Outside every block, the whole library plays. Times are in the server's time zone (${onair.timeZone}).`;
+  const notes = ["Drawn on the video as it plays. Changes show from the next video."];
+  if (onair.copyMode) notes.push("Overlays need a Quality other than \"Send files as they are\" in Settings.");
+  if (!onair.fontFound) notes.push("No font was found for text overlays. Set OVERLAY_FONT to a .ttf file.");
+  $("#onair-overlay-hint").textContent = notes.join(" ");
+  blocksDraft = structuredClone(s.schedule.blocks);
+  renderBlocks();
+}
+function renderBlocks() {
+  const list = $("#block-list");
+  list.replaceChildren();
+  if (!blocksDraft.length) list.append(el("p", { class: "muted" }, "No blocks yet."));
+  blocksDraft.forEach((b, i) => {
+    const input = (label, key, props = {}) => {
+      const inp = el("input", props);
+      if (props.type === "checkbox") inp.checked = !!b[key];
+      else inp.value = b[key] ?? "";
+      inp.addEventListener("input", () => (b[key] = props.type === "checkbox" ? inp.checked : inp.value));
+      inp.addEventListener("change", () => (b[key] = props.type === "checkbox" ? inp.checked : inp.value));
+      return props.type === "checkbox" ? el("label", { class: "check" }, inp, " ", label) : el("label", {}, label, " ", inp);
+    };
+    const order = el("select", {}, ...Object.entries(ORDER_TEXT).map(([v, t]) => el("option", { value: v }, t)));
+    order.value = b.order || "";
+    order.addEventListener("change", () => (b.order = order.value));
+    const days = el("div", { class: "row gap wrap-row" }, ...DAY_NAMES.map((d, n) => {
+      const box = el("input", { type: "checkbox" });
+      box.checked = b.days.includes(n);
+      box.addEventListener("change", () => {
+        b.days = box.checked ? [...new Set([...b.days, n])].sort() : b.days.filter((x) => x !== n);
+      });
+      return el("label", { class: "check" }, box, " ", d);
+    }));
+    list.append(el("div", { class: "block-card" },
+      el("div", { class: "row between wrap-row" },
+        el("strong", {}, b.name || "Block"),
+        el("button", { class: "btn btn-sm btn-danger", type: "button", onclick: () => { blocksDraft.splice(i, 1); renderBlocks(); } }, "Remove"),
+      ),
+      days,
+      el("div", { class: "fields" },
+        input("Name", "name"),
+        input("Starts", "start", { type: "time" }),
+        input("Ends", "end", { type: "time" }),
+        input("Folder", "folder", { placeholder: "highlights" }),
+        el("label", {}, "Order ", order),
+        input("Switch right at the start time, mid-video", "cutIn", { type: "checkbox" }),
+      ),
+    ));
+  });
+}
+$("#add-block").addEventListener("click", () => {
+  blocksDraft.push({ id: "", name: "Evening highlights", days: [0, 1, 2, 3, 4, 5, 6], start: "18:00", end: "23:00", folder: "", order: "", cutIn: false });
+  renderBlocks();
+});
+$("#onair-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = structuredClone(onair.settings);
+  for (const input of $$("#onair-form [name]")) {
+    setPath(patch, input.name, input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value);
+  }
+  patch.overlays.countdown.times = $("#countdown-times").value.split(",").map((t) => t.trim()).filter(Boolean);
+  patch.schedule.blocks = blocksDraft;
+  try {
+    onair = await api(ch("/api/onair"), { method: "PUT", body: patch });
+    fillOnAir();
+    $("#onair-saved").textContent = "Saved.";
+  } catch (err) {
+    $("#onair-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#onair-saved").textContent = ""), 4000);
+});
+
+/* ---------- VOD uploads ---------- */
+let vods = null;
+let relayDraft = [];
+const VOD_STATUS = { recording: "Recording", queued: "Waiting", processing: "Working", done: "Done", failed: "Failed", "too-short": "Too short" };
+const STEP_TEXT = { pending: "Waiting", running: "Working", done: "Done", failed: "Failed", skipped: "Off" };
+const renderRelays = () => renderDestinations($("#relay-list"), relayDraft, "No relays. Recording only.");
+
+async function loadVods() {
+  vods = await api(ch("/api/vods"));
+  renderVods();
+  if (vods.settings && !$("#vod-form").contains(document.activeElement)) fillVodForm();
+}
+function renderVods() {
+  const live = vods.live;
+  $("#vod-live").textContent = live
+    ? `Recording now: ${fmt((Date.now() - live.since) / 1000)} so far, ${(live.bytes / 1e6).toFixed(0)} MB.`
+    : vods.settings?.enabled === false ? "Recording is off. Turn it on below." : "Waiting for OBS.";
+  const rows = $("#vod-rows");
+  rows.replaceChildren();
+  if (!vods.history.length) rows.append(el("tr", {}, el("td", { colspan: 7, class: "muted" }, "No recordings yet.")));
+  for (const r of vods.history) {
+    const cell = (step) => {
+      const st = r.steps[step];
+      const text = st.status === "running" && st.detail ? st.detail : STEP_TEXT[st.status] || st.status;
+      const td = el("td", { title: st.detail || "" });
+      td.append(st.url ? el("a", { href: st.url, target: "_blank", rel: "noopener" }, text) : el("span", { class: st.status === "failed" ? "danger" : "" }, text));
+      return td;
+    };
+    const retry = can("editor") && (r.status === "failed" || r.status === "done") && Object.values(r.steps).some((s) => s.status === "failed")
+      ? el("button", { class: "btn btn-sm", onclick: async () => {
+          try { await api(ch(`/api/vods/${r.id}/retry`), { method: "POST" }); loadVods(); } catch (err) { alert(err.message); }
+        } }, "Retry")
+      : "";
+    rows.append(el("tr", {},
+      el("td", {}, el("strong", {}, r.title), el("div", { class: "muted small" }, `${new Date(r.startedAt).toLocaleString()} · ${VOD_STATUS[r.status] || r.status}`)),
+      el("td", {}, r.durationSec ? fmt(r.durationSec) : "–"),
+      cell("mp4"), cell("youtube"), cell("storage"), cell("library"),
+      el("td", {}, retry),
+    ));
+  }
+}
+function fillVodForm() {
+  const s = vods.settings;
+  for (const input of $$("#vod-form [name]")) {
+    const v = getPath(s, input.name);
+    if (input.type === "checkbox") input.checked = !!v;
+    else input.value = v ?? "";
+  }
+  $("#vod-obs-url").value = vods.obsUrl || "";
+  $("#vod-port-hint").textContent = vods.ports?.length
+    ? `Open this UDP port on your firewall. Other channels use ${vods.ports.join(", ")}.`
+    : "Open this UDP port on your firewall.";
+  relayDraft = structuredClone(s.relay || []);
+  renderRelays();
+}
+$$("[data-add-relay]").forEach((b) => b.addEventListener("click", () => {
+  const p = b.dataset.addRelay;
+  relayDraft.push({ id: "", platform: p, name: PRESETS[p].name, url: PRESETS[p].url, key: "", enabled: true });
+  renderRelays();
+}));
+$("#vod-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const patch = { relay: relayDraft };
+  for (const input of $$("#vod-form [name]")) {
+    setPath(patch, input.name, input.type === "checkbox" ? input.checked : input.type === "number" ? Number(input.value) : input.value);
+  }
+  try {
+    await api(ch("/api/vods/settings"), { method: "PUT", body: patch });
+    $("#vod-saved").textContent = "Saved.";
+    vods = await api(ch("/api/vods"));
+    fillVodForm();
+    renderVods();
+  } catch (err) {
+    $("#vod-saved").textContent = err.message;
+  }
+  setTimeout(() => ($("#vod-saved").textContent = ""), 4000);
+});
+$("#refresh-vods").addEventListener("click", () => loadVods().catch((err) => alert(err.message)));
 
 /* ---------- Logs ---------- */
 async function loadLogs() {
@@ -546,11 +880,138 @@ async function loadAnalytics() {
     tile("Videos played", String(t.plays), `${t.restarts} restarts · ${t.errors} reconnects · ${t.alerts} live alerts`),
   );
   $("#viewer-note").hidden = a.hasViewerData;
+  loadMonetization();
   $$("[data-chart]").forEach((card) => barChart(card, a.points, card.dataset.chart, a.step));
   $("#top-items").replaceChildren(...(a.topItems.length
     ? a.topItems.map((i) => el("tr", {}, el("td", {}, i.title), el("td", {}, String(i.airHours))))
     : [el("tr", {}, el("td", { colspan: "2", class: "muted" }, "Nothing aired in this period yet."))]));
 }
+
+/* ---------- Monetization ---------- */
+const PLATFORM_NAMES = { youtube: "YouTube", twitch: "Twitch", kick: "Kick" };
+const SOURCE_TEXT = { measured: "Measured by ForeverStream", twitch: "From Twitch", youtube: "From YouTube", manual: "Typed in below" };
+const SEVERITY_TEXT = { risk: "Blocks earning", warn: "Worth fixing", check: "Check yourself" };
+const LINE_STATUS = { "not-connected": "Not connected", "needs-permission": "Needs permission", "not-offered": "Not in the API", error: "Couldn't read" };
+
+const num = (n) => Number(n).toLocaleString(undefined, { maximumFractionDigits: 1 });
+const longDate = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+const sourceLinks = (sources) => el("div", { class: "sources" }, ...sources.map((src) => el("a", { href: src.url, target: "_blank", rel: "noopener noreferrer" }, src.label)));
+
+async function loadMonetization(refresh = false) {
+  let m;
+  try {
+    m = await api(ch(`/api/monetization${refresh ? "?refresh=1" : ""}`));
+  } catch (err) {
+    $("#money-sub").textContent = `Couldn't load monetization: ${err.message}`;
+    return;
+  }
+  const none = m.platforms.length === 0;
+  $("#money-sub").textContent = `Rules checked on ${longDate(m.checkedAt)} from each platform's own pages. They change often, so confirm on the platform before you rely on a number.`;
+  $("#money-empty").hidden = !none;
+  $("#money-refresh").hidden = none || !can("editor");
+  for (const id of ["#money-policy-card", "#money-progress-card", "#money-inputs-card"]) $(id).hidden = none;
+  $("#money-earnings-card").hidden = none || !m.earnings;
+  if (none) return;
+  renderPolicy(m.policy);
+  renderProgress(m);
+  if (m.earnings) renderEarnings(m);
+  renderMoneyInputs(m);
+}
+$("#money-refresh").addEventListener("click", () => loadMonetization(true));
+
+function renderPolicy(findings) {
+  $("#money-policy").replaceChildren(...(findings.length ? findings.map((f) => {
+    const fix = f.fix && can("editor")
+      ? el("button", { class: "btn btn-sm", type: "button", onclick: async (e) => {
+          e.target.disabled = true;
+          try {
+            settings = await api(ch("/api/settings"), { method: "PUT", body: f.fix.patch });
+            fillSettings();
+            loadMonetization();
+          } catch (err) {
+            e.target.disabled = false;
+            alert(err.message);
+          }
+        } }, f.fix.label)
+      : "";
+    return el("li", { class: "finding" },
+      el("div", { class: "head" }, el("span", { class: `pill ${f.severity}` }, SEVERITY_TEXT[f.severity]), `${PLATFORM_NAMES[f.platform]}: ${f.title}`),
+      el("p", {}, f.detail),
+      el("div", { class: "foot" }, fix, el("a", { href: f.source.url, target: "_blank", rel: "noopener noreferrer" }, f.source.label)));
+  }) : [el("li", { class: "muted" }, "Nothing in this channel's setup goes against the rules checked here.")]));
+}
+
+function reqRow(r) {
+  const known = r.value !== null;
+  const value = r.metric === "verified" ? (known ? (r.value ? "Yes" : "No") : "Not known") : known ? `${num(r.value)} of ${num(r.target)}` : `Not known · needs ${num(r.target)}`;
+  return el("div", { class: "req" },
+    el("div", { class: "meta" }, el("span", {}, r.label + (r.window ? ` ${r.window}` : "")), el("span", {}, value)),
+    el("div", { class: `meter${r.met ? " met" : ""}`, role: "progressbar", "aria-label": r.label, "aria-valuemin": "0", "aria-valuemax": String(r.target), "aria-valuenow": known ? String(Math.min(r.value, r.target)) : undefined },
+      el("i", { style: `width:${Math.round((r.share ?? 0) * 100)}%` })),
+    known ? el("div", { class: "from" }, SOURCE_TEXT[r.source]) : "");
+}
+
+function renderProgress(m) {
+  $("#money-progress-note").textContent = `Hours and days are what this server sent, from the last ${m.historyDays} days of analytics. Viewer numbers come from the Twitch rerun channel only, so they're used for Twitch alone. Each platform counts its own numbers, so treat these as a guide.`;
+  $("#money-progress").replaceChildren(...m.platforms.map((p) => el("div", { class: "money-platform" },
+    el("h3", {}, PLATFORM_NAMES[p]),
+    el("div", { class: "money-grid" }, ...(m.progress[p] ?? []).map((prog) => {
+      const state = prog.eligible === true ? ["met", "Reached"] : prog.eligible === false ? ["short", "Not yet"] : ["", "Needs numbers"];
+      const when = prog.upcoming ? `Starts ${longDate(prog.effectiveFrom)}.` : prog.effectiveUntil ? `Until ${longDate(prog.effectiveUntil)}.` : "";
+      return el("div", { class: "program" },
+        el("div", { class: "head" }, el("div", {}, el("h4", {}, prog.name), el("div", { class: "muted small" }, prog.unlocks)),
+          el("span", { class: `pill ${prog.upcoming ? "upcoming" : state[0]}` }, prog.upcoming ? "Coming" : state[1])),
+        when || prog.appliesTo ? el("div", { class: "muted small" }, [when, prog.appliesTo].filter(Boolean).join(" ")) : "",
+        ...prog.requirements.map((r) => (r.anyOf
+          ? el("div", { class: "either" }, el("div", { class: "from" }, "Either of these"), ...r.anyOf.map(reqRow))
+          : reqRow(r))),
+        prog.alsoNeeded.length ? el("ul", {}, ...prog.alsoNeeded.map((a) => el("li", {}, a))) : "",
+        sourceLinks(prog.sources));
+    })))));
+}
+
+function renderEarnings(m) {
+  const read = m.earningsReadAt ? ` Read ${new Date(m.earningsReadAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.` : "";
+  $("#money-earnings").replaceChildren(...m.earnings.map((e) => el("div", { class: "program" },
+    el("div", { class: "head" }, el("div", {}, el("h4", {}, PLATFORM_NAMES[e.platform]), el("div", { class: "muted small" }, (e.account ? `Account: ${e.account}.` : "") + read))),
+    el("div", {}, ...e.lines.map((l) => el("div", { class: "earn-row" },
+      el("div", { class: "meta" }, el("span", {}, l.label), l.status === "ok" ? el("strong", {}, l.value) : el("span", { class: "pill" }, LINE_STATUS[l.status])),
+      el("p", {}, l.note)))))));
+}
+
+function renderMoneyInputs(m) {
+  const editable = can("editor");
+  const form = $("#money-inputs");
+  form.replaceChildren(...m.platforms.map((p) => el("fieldset", {},
+    el("legend", {}, PLATFORM_NAMES[p]),
+    el("div", { class: "money-fields" }, ...m.manualFields[p].map((f) => {
+      const v = m.inputs[p]?.[f.metric];
+      const name = `${p}.${f.metric}`;
+      if (f.boolean) {
+        return el("label", { class: "check" }, el("input", { type: "checkbox", name, checked: v === 1, disabled: !editable }), f.label);
+      }
+      return el("label", {}, f.label,
+        el("input", { type: "number", min: "0", step: "any", inputmode: "decimal", name, value: v ?? "", disabled: !editable }),
+        f.hint ? el("span", { class: "hint" }, f.hint) : "");
+    })))),
+    editable ? el("div", { class: "row wrap-row" }, el("button", { class: "btn btn-primary btn-sm", type: "submit" }, "Save numbers"), el("span", { class: "muted small", id: "money-saved" }, "")) : "");
+}
+$("#money-inputs").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const body = {};
+  for (const input of $$("input", e.target)) {
+    const [p, metric] = input.name.split(".");
+    body[p] ??= {};
+    body[p][metric] = input.type === "checkbox" ? input.checked : input.value === "" ? null : Number(input.value);
+  }
+  try {
+    await api(ch("/api/monetization/inputs"), { method: "PUT", body });
+    await loadMonetization();
+    $("#money-saved").textContent = "Saved.";
+  } catch (err) {
+    $("#money-saved").textContent = err.message;
+  }
+});
 
 /* ---------- Team ---------- */
 async function loadTeam() {

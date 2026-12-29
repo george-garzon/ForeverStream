@@ -7,9 +7,11 @@ COPY src ./src
 RUN npx tsc -p tsconfig.json
 
 FROM node:22-alpine
-RUN apk add --no-cache ffmpeg yt-dlp tini
+RUN apk add --no-cache ffmpeg yt-dlp rclone tini
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data MEDIA_DIR=/media PORT=8080
+# A font for text overlays (now playing, countdown).
+RUN apk add --no-cache font-dejavu
 COPY --from=build /app/dist ./dist
 COPY public ./public
 COPY package.json ./

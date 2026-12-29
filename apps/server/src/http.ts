@@ -8,6 +8,7 @@ import type { Channel, ChannelManager } from "./channels.js";
 import { clipper } from "./clipper.js";
 import type { Env } from "./config.js";
 import { logger, recentLogs } from "./log.js";
+import { monetizationFor, monetizationReport } from "./monetization/index.js";
 import type { Mailer } from "./mailer.js";
 import { atLeast, normalizeEmail, type Role, type User, type UserStore } from "./users.js";
 
@@ -149,6 +150,7 @@ export function publicStatus(ch: Channel) {
           id: now.item.id,
           title: now.item.title,
           isStinger: now.isStinger,
+          isLive: !!now.isLive,
           positionSec: Math.floor(streamer.positionSec),
           durationSec: now.item.durationSec,
           originalDate: now.item.originalDate,
@@ -326,6 +328,11 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
   throw new HttpError(404, "Not found");
 }
 
+let portsOf: (ch: Channel) => number[] = () => [];
+function channelsPorts(ch: Channel): number[] {
+  return portsOf(ch);
+}
+
 /** Auto clips: checks the role, adds what the clipper needs to know about the channel's videos, then forwards. */
 async function clipsRoute(ch: Channel, auth: Auth, need: (r: Role) => void, req: IncomingMessage, res: ServerResponse, url: URL, sub: string): Promise<void> {
   const method = req.method ?? "GET";
@@ -347,6 +354,11 @@ async function clipsRoute(ch: Channel, auth: Auth, need: (r: Role) => void, req:
   } else if ((sub === "/frame" || sub === "/detect-webcam") && method === "POST") {
     const info = itemInfo(body.itemId);
     body = { path: info.path, durationSec: info.durationSec, t: Number(body.t) || 60 };
+  } else if (sub === "/marker" && method === "POST") {
+    // Never forward a path from the browser: the clipper reads whatever file or link it is given.
+    const info = itemInfo(body.itemId);
+    const t = Number(body.t);
+    body = { itemId: info.id, title: info.title, path: info.path, t: Number.isFinite(t) && t >= 0 ? t : 0, reason: typeof body.reason === "string" ? body.reason.slice(0, 120) : undefined };
   } else if (/\/approve$|\/reject$/.test(sub)) {
     body = { ...body, by: auth.user?.email ?? "admin token" };
   } else if (/\/post$/.test(sub)) {
@@ -366,12 +378,102 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
   const { settings, library, playlist, streamer, analytics } = ch;
   const method = req.method ?? "GET";
 
+  // ---------- On air: live relay, schedule, overlays ----------
+  if (p === "/api/onair") {
+    need("editor");
+    if (method === "PUT") {
+      try {
+        ch.onair.update(await readJson(req));
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+    }
+    if (method === "GET" || method === "PUT") {
+      return send(res, 200, {
+        settings: ch.onair.settings,
+        images: ch.onair.images(),
+        block: ch.onair.block,
+        live: streamer.isLive,
+        fontFound: ch.onair.fontFound,
+        copyMode: settings.settings.output.quality === "copy",
+        recorderOn: ch.vod.settings.enabled,
+        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+    }
+  }
+
+  // ---------- VOD uploader ----------
+  if (p === "/api/vods" && method === "GET") {
+    const editor = (() => { try { need("editor"); return true; } catch { return false; } })();
+    return send(res, 200, {
+      history: ch.vod.publicHistory(),
+      live: ch.vod.live,
+      settings: editor ? ch.vod.redacted() : null,
+      obsUrl: editor ? ch.vod.obsUrl(String(req.headers.host ?? "your-server").replace(/:\d+$/, "")) : null,
+      ports: channelsPorts(ch),
+    });
+  }
+  if (p === "/api/vods/settings" && method === "PUT") {
+    need("editor");
+    try {
+      return send(res, 200, ch.vod.update(await readJson(req)));
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
+  }
+  const vodRetry = /^\/api\/vods\/([a-f0-9]{8})\/retry$/.exec(p);
+  if (vodRetry && method === "POST") {
+    need("editor");
+    try {
+      return send(res, 200, ch.vod.retry(vodRetry[1]));
+    } catch (err) {
+      throw new HttpError(409, (err as Error).message);
+    }
+  }
+
+  // ---------- Automatic sources ----------
+  if (p === "/api/sources") {
+    need("editor");
+    if (method === "GET") return send(res, 200, { sources: ch.sources.redacted() });
+    if (method === "PUT") {
+      try {
+        ch.sources.replace((await readJson(req)).sources);
+      } catch (err) {
+        throw new HttpError(400, (err as Error).message);
+      }
+      return send(res, 200, { sources: ch.sources.redacted() });
+    }
+  }
+  const srcRun = /^\/api\/sources\/([A-Za-z0-9-]{1,40})\/run$/.exec(p);
+  if (srcRun && method === "POST") {
+    need("editor");
+    try {
+      ch.sources.runNow(srcRun[1]);
+    } catch {
+      throw new HttpError(404, "No such source");
+    }
+    return send(res, 202, { ok: true });
+  }
+
   // ---------- Analytics ----------
   if (p === "/api/analytics" && method === "GET") {
     const range = url.searchParams.get("range") ?? "7d";
     if (!["24h", "7d", "30d", "90d"].includes(range)) throw new HttpError(400, "range must be 24h, 7d, 30d or 90d");
     analytics.flush();
     return send(res, 200, analytics.report(range as "24h", (id) => library.get(id)?.title ?? null));
+  }
+
+  // ---------- Monetization ----------
+  if (p === "/api/monetization" && method === "GET") {
+    // Earnings are money, so only owners see them. Progress and the policy check are for everyone.
+    const owner = (() => { try { need("owner"); return true; } catch { return false; } })();
+    const refresh = url.searchParams.get("refresh") === "1";
+    if (refresh) need("editor");
+    return send(res, 200, await monetizationReport(ch, { refresh, showEarnings: owner }));
+  }
+  if (p === "/api/monetization/inputs" && method === "PUT") {
+    need("editor");
+    return send(res, 200, { inputs: monetizationFor(ch).update(await readJson(req)) });
   }
 
   // Everything below changes playback or reads private settings.
@@ -410,6 +512,17 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
       playlist.refresh(streamer.now?.item.id);
     }
     return send(res, 200, { folders: library.folders });
+  }
+  if (p === "/api/library/bulk" && method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.enabled !== "boolean") throw new HttpError(400, "enabled must be true or false");
+    try {
+      const changed = library.setEnabled(body.ids, body.enabled);
+      if (changed) playlist.rebuild(streamer.now?.item.id);
+      return send(res, 200, { changed });
+    } catch (err) {
+      throw new HttpError(400, (err as Error).message);
+    }
   }
   if (p === "/api/library/url" && method === "POST") {
     const body = await readJson(req);
@@ -514,6 +627,8 @@ function serveStatic(res: ServerResponse, pathname: string): boolean {
 }
 
 export function startHttp(ctx: Ctx, onListening?: (port: number) => void): http.Server {
+  // SRT ports other channels already use, so the dashboard can warn about clashes.
+  portsOf = (ch) => ctx.channels.channels.filter((c) => c !== ch && c.vod.settings.enabled).map((c) => c.vod.settings.ingest.port);
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     try {

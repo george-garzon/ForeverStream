@@ -5,6 +5,8 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
+      # VOD uploader: OBS streams here over SRT. Add one line per channel that records (each needs its own port).
+      - "9000:9000/udp"
     environment:
       # Set your own long random token. If empty, one is generated and saved to ./data/admin-token
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}

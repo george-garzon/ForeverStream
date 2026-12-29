@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Departure board</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Nunito:wght@500;600;700&display=swap">
+<style>
+  :root { --canvas: #e8e8ea; --canvas-ink: #6e6e73; }
+  :root {
+    --taste-ground: #ffffff;
+    --taste-panel: #fafafa;
+    --taste-ink: #000000;
+    --taste-ink-soft: rgba(60,60,67,.6);
+    --taste-line: #e5e5e5;
+    --taste-good: #039855;
+    --taste-late: #f79009;
+    --taste-bad: #d92d20;
+    --taste-link: #007aff;
+    --taste-rounded: "Nunito", ui-rounded, sans-serif;
+    --taste-sans: "Inter", system-ui, sans-serif;
+    --taste-radius: 16px;
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · Departure board
+Source:   https://flighty.com/airports/sangster-intl-mbj · captured 2026-12-29 with measure.mjs at 1440 px, plus its markup
+Feels:    an instrument panel made friendly: white, exact, bold rounded type, colour only where it reports a status
+Rules:
+          - Section titles have no badge: a bare 20px black glyph, a 12px gap, then rounded 700 at 20/28, -0.01em
+          - Live status is an 8px dot in a 14px ring at 20% and a 20px ring at 10%, in place of the glyph
+          - States that need a word get a solid tag: 22px tall, radius 6, white 600 at 13px caps, +0.04em
+          - Panels are #fafafa on #fff, radius 16, padding 28, with no border and no shadow; panels sit 40 apart
+          - Figures are rounded 600–700 at 36–56px with line height 1; their unit or label is 13–15px at 60% ink
+          - Green, amber and red appear in under 5% of the page and always mean on time, late, or cancelled
+Swaps:    PP Pangram Sans Rounded → Nunito: licensed face, closest open rounded sans; its x-height is a little smaller
+Avoid:    pills round section titles, tinted icon tiles, decorative colour, gradients on panels, the source's name and data
+          source.png is the reference: not committed, remove it before sharing
+Used for: section labels on the ForeverStream website only, set in the source's white button pill (38px, 1px #e5e5e5) by
+          the owner's choice, as in the Application piece; everything else there follows taste/cap
+-->
+
+<template id="source" data-name="Source · airport page, first screen, 1440 × 900" data-w="720">
+  <style>:host { display: block; background: #fff; } img { display: block; width: 100%; } p { margin: 0; padding: 12px 20px; font: 13px/18px var(--taste-sans); color: var(--taste-ink-soft); }</style>
+  <img src="source.png" alt="First desktop screen of the source page"><p>flighty.com/airports/sangster-intl-mbj at 1440 × 900, 2026-12-29. Local reference only.</p>
+</template>
+
+<template id="palette" data-name="Palette · white, near-white, black, status colours" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-sans); }
+    .wrap { padding: 28px; } .strip { display: flex; height: 110px; border-radius: 16px; overflow: hidden; box-shadow: 0 0 0 1px var(--taste-line); }
+    .keys { display: grid; grid-template-columns: repeat(4,1fr); gap: 18px 16px; margin-top: 24px; } i { display: block; width: 20px; height: 20px; margin-bottom: 8px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); } span { color: var(--taste-ink-soft); }
+  </style>
+  <div class="wrap"><div class="strip"><div style="flex:48;background:#fff"></div><div style="flex:36;background:#fafafa"></div><div style="flex:6;background:#f6fef9"></div><div style="flex:6;background:#000"></div><div style="flex:2;background:#d92d20"></div><div style="flex:1;background:#039855"></div><div style="flex:1;background:#f79009"></div></div>
+  <div class="keys"><div><i style="background:#fff"></i>#ffffff<br><span>page</span></div><div><i style="background:#fafafa"></i>#fafafa<br><span>panels, striped rows</span></div><div><i style="background:#f6fef9"></i>#f6fef9<br><span>all-clear panel</span></div><div><i style="background:#000"></i>#000000<br><span>titles, glyphs, figures</span></div><div><i style="background:#039855"></i>#039855<br><span>on time</span></div><div><i style="background:#f79009"></i>#f79009<br><span>a little late</span></div><div><i style="background:#d92d20"></i>#d92d20<br><span>very late</span></div><div><i style="background:#007aff"></i>#007aff<br><span>links, one button</span></div></div></div>
+</template>
+
+<template id="fonts" data-name="Fonts · rounded sans and Inter" data-w="600">
+  <style>
+    :host { display: block; background: var(--taste-ground); } .f { display: grid; grid-template-columns: 150px 1fr; gap: 24px; padding: 28px; border-top: 1px solid var(--taste-line); } .f:first-child { border: 0; }
+    .aa { font-size: 96px; line-height: .9; } .set { font-size: 15px; line-height: 23px; word-break: break-all; color: var(--taste-ink-soft); } .l { margin-top: 8px; font-size: 19px; } small { font: 400 12px var(--taste-sans); color: var(--taste-ink-soft); }
+  </style>
+  <div class="f" style="font-family:var(--taste-rounded)"><div class="aa" style="font-weight:700">Aa</div><div><small>Nunito · OFL · for PP Pangram Sans Rounded</small><div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div><div class="l" style="font-weight:700">Platform change <small>700 · section titles, codes</small></div><div class="l" style="font-weight:600">Platform change <small>600 · rows, figures, tags</small></div></div></div>
+  <div class="f" style="font-family:var(--taste-sans)"><div class="aa" style="font-weight:600">Aa</div><div><small>Inter · OFL</small><div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div><div class="l" style="font-weight:500">Platform change <small>500 · buttons, links, metadata</small></div></div></div>
+</template>
+
+<template id="type-scale" data-name="Type scale · code to footnote" data-w="640">
+  <style>:host { display: block; background: var(--taste-ground); font-family: var(--taste-rounded); } div { display: grid; grid-template-columns: 1fr 220px; gap: 20px; align-items: baseline; padding: 13px 28px; border-top: 1px solid var(--taste-line); } div:first-child { border: 0; } small { font: 12px/16px var(--taste-sans); color: var(--taste-ink-soft); }</style>
+  <div><span style="font-size:56px;line-height:56px;font-weight:700;letter-spacing:-.01em">KGX</span><small>code · 700 · 56/56 · −0.01em</small></div>
+  <div><span style="font-size:36px;line-height:36px;font-weight:600">94%</span><small>figure · 600 · 36/36 · 0</small></div>
+  <div><span style="font-size:20px;line-height:28px;font-weight:700;letter-spacing:-.01em">Evening trains</span><small>section title · 700 · 20/28 · −0.01em</small></div>
+  <div><span style="font-size:17px;line-height:26px;font-weight:600;letter-spacing:.022em">Edinburgh</span><small>row title · 600 · 17/26 · +0.022em</small></div>
+  <div><span style="font-size:15px;line-height:23px;font-weight:600">Arrivals and platforms</span><small>item · 600 · 15/23 · 0</small></div>
+  <div><span style="font:500 13px/20px var(--taste-sans);color:var(--taste-ink-soft)">Show more</span><small>link, metadata · Inter 500 · 13/20 · 0</small></div>
+</template>
+
+<template id="signature" data-name="Signature · a panel that reads at a glance: glyph title, figures, status bar" data-w="520">
+  <style>
+    :host { display: block; padding: 28px; background: var(--taste-ground); font-family: var(--taste-rounded); color: var(--taste-ink); } .p { padding: 28px; border-radius: var(--taste-radius); background: var(--taste-panel); }
+    h3 { display: flex; align-items: center; gap: 12px; margin: 0 0 18px; font-size: 20px; line-height: 28px; font-weight: 700; letter-spacing: -.01em; } h3 svg { width: 20px; }
+    .g { display: grid; grid-template-columns: repeat(3,1fr); } .k { display: flex; align-items: center; gap: 4px; font: 600 13px/18px var(--taste-sans); color: var(--taste-ink-soft); } .k::before { content: ""; width: 3px; height: 12px; border-radius: 1px; background: var(--c); }
+    b { display: block; margin-top: 8px; font-size: 36px; line-height: 36px; font-weight: 600; } em { font-style: normal; font-size: 15px; font-weight: 600; color: var(--taste-ink-soft); }
+    .bar { display: flex; gap: 2px; height: 6px; margin-top: 18px; } .bar i { border-radius: 9px; }
+  </style>
+  <div class="p"><h3><svg viewBox="0 0 20 20"><path d="M5 1h10a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3l2 4h-2.300l-1-2H6.300l-1 2H3l2-4a3 3 0 0 1-3-3V4a3 3 0 0 1 3-3Zm0 3v4h10V4Zm1 6.500a1.300 1.300 0 1 0 .01 0Zm8 0a1.300 1.300 0 1 0 .01 0Z"/></svg>Northbound trains</h3>
+  <div class="g"><div><span class="k" style="--c:#039855">On time</span><b>82%</b><em>41</em></div><div><span class="k" style="--c:#d92d20">Delayed</span><b>14%</b><em>7</em></div><div><span class="k" style="--c:#912018">Canceled</span><b>4%</b><em>2</em></div></div>
+  <div class="bar"><i style="flex:82;background:#039855"></i><i style="flex:14;background:#d92d20"></i><i style="flex:4;background:#912018"></i></div></div>
+</template>
+
+<template id="label" data-name="Label · section title with a bare glyph, no badge" data-w="560">
+  <style>
+    :host { display: block; background: var(--taste-panel); font: 700 20px/28px var(--taste-rounded); letter-spacing: -.01em; color: var(--taste-ink); } .w { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding: 32px; }
+    span { display: flex; align-items: center; gap: 12px; } svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <div class="w"><span><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 1 1 16 0M12 14l4-4"/></svg>Daily pace</span><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Next hour</span><span><svg viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 1 1 12 0v5l1.500 2h-15zM10 21h4"/></svg>Service alerts</span><span><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Station numbers</span></div>
+</template>
+
+<template id="status" data-name="Status · halo dot, in the glyph's place" data-w="560">
+  <style>
+    :host { display: block; background: #f6fef9; font: 700 20px/28px var(--taste-rounded); letter-spacing: -.01em; color: var(--taste-ink); } .w { display: flex; gap: 32px; padding: 32px; } span { display: flex; align-items: center; gap: 12px; }
+    i { width: 20px; height: 20px; border-radius: 50%; background: radial-gradient(circle, var(--c) 3.5px, transparent 4px), radial-gradient(circle, color-mix(in srgb, var(--c) 28%, transparent) 6.5px, transparent 7px), color-mix(in srgb, var(--c) 10%, transparent); }
+  </style>
+  <div class="w"><span><i style="--c:#039855"></i>Good service</span><span><i style="--c:#f79009"></i>Minor delays</span><span><i style="--c:#d92d20"></i>Closed</span></div>
+</template>
+
+<template id="tag" data-name="Tag · solid state beside a title" data-w="420">
+  <style>
+    :host { display: block; background: var(--taste-ground); font: 600 15px/22px var(--taste-rounded); } .w { display: grid; gap: 16px; padding: 32px; } p { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--c); }
+    b { padding: 0 8px; border-radius: 6px; background: var(--c); color: #fff; font-weight: 600; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+  </style>
+  <div class="w"><p style="--c:#039855"><b>Open</b>All gates in use</p><p style="--c:#d92d20"><b>Shut</b>Until the first train</p></div>
+</template>
+
+<template id="application" data-name="Application · a section label in the white pill, over a large headline" data-w="640">
+  <style>
+    :host { display: block; background: #f8fafc; color: #111; text-align: center; font-family: var(--taste-sans); } .w { padding: 48px 32px; }
+    .l { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 13px; border: 1px solid var(--taste-line); border-radius: 99px; background: #fff; font: 700 15px/22px var(--taste-rounded); color: #000; } svg { width: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .l b { margin-left: 2px; padding: 0 9px; border-radius: 99px; background: #b45309; color: #fff; font-size: 12px; line-height: 22px; letter-spacing: .04em; text-transform: uppercase; } h2 { margin: 18px 0 0; font-weight: 400; font-size: 46px; line-height: 1.04; letter-spacing: -.04em; }
+  </style>
+  <div class="w"><span class="l"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16"/></svg>Night edits<b>Soon</b></span><h2>Cut while the city sleeps.</h2></div>
+</template>
+</body>
+</html>

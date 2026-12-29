@@ -3,18 +3,22 @@
 import { useEffect, useState } from "react";
 import { Wordmark } from "./Logo";
 import { IconGitHub } from "./Icons";
+import { ThemeToggle } from "./ThemeToggle";
 import { REPO_URL } from "../site";
 
 const links = [
   { href: "/#features", label: "Features" },
   { href: "/#how", label: "How it works" },
   { href: "/self-host", label: "Self-host" },
+  { href: "/#hosted", label: "Hosted" },
   { href: "/extension", label: "Extension" },
   { href: "/#faq", label: "FAQ" },
 ];
 
-export function Nav() {
+export function Nav({ hosted }: { hosted: boolean }) {
   const [floating, setFloating] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  useEffect(() => setSignedIn(/(^|; )fs_signed_in=1/.test(document.cookie)), []);
   useEffect(() => {
     const onScroll = () => setFloating(window.scrollY > 24);
     onScroll();
@@ -27,19 +31,27 @@ export function Nav() {
       <nav className={`nav${floating ? " is-floating" : ""}`} aria-label="Main">
         <Wordmark />
         <ul className="nav-links">
-          {links.map((l) => (
+          {links.filter((l) => hosted || l.href !== "/#hosted").map((l) => (
             <li key={l.href}>
               <a href={l.href}>{l.label}</a>
             </li>
           ))}
         </ul>
         <div className="nav-actions">
-          <a className="btn btn-secondary btn-sm" href={REPO_URL}>
+          <a className="btn btn-text btn-sm" href={REPO_URL}>
             <IconGitHub /> GitHub
           </a>
-          <a className="btn btn-primary btn-sm" href="/self-host">
-            Self-host free
-          </a>
+          <ThemeToggle />
+          {!hosted ? (
+            <a className="btn btn-dark btn-sm" href="/self-host">Self-host free</a>
+          ) : signedIn ? (
+            <a className="btn btn-dark btn-sm" href="/account">Account</a>
+          ) : (
+            <>
+              <a className="btn btn-secondary btn-sm" href="/login">Log in</a>
+              <a className="btn btn-dark btn-sm" href="/register">Register</a>
+            </>
+          )}
         </div>
       </nav>
     </div>

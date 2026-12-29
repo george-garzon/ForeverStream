@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IconPuzzle } from "../components/Icons";
+import { SectionLabel } from "../components/SectionLabel";
 import { REPO_URL } from "../site";
 
 export const metadata: Metadata = {
@@ -9,10 +10,10 @@ export const metadata: Metadata = {
 
 export default function Extension() {
   return (
-    <article className="doc">
-      <span className="chip"><span className="chip-icon"><IconPuzzle width={12} height={12} /></span>Chrome extension</span>
+    <article className="doc tone-violet">
+      <SectionLabel icon={<IconPuzzle />}>Chrome extension</SectionLabel>
       <h1>ForeverStream Guide for Chrome.</h1>
-      <p className="lede" style={{ marginLeft: 0 }}>
+      <p className="lede">
         A toolbar button that shows what your 24/7 channel is playing, what is next, and whether the main channel is live. It reads only the public
         status feed of the server you point it at.
       </p>

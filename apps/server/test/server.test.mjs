@@ -277,6 +277,9 @@ test("every route checks roles, cookie requests need the header, and status leak
     const cases = [
       ["GET", `/api/channels/${ch}/library`, V, 200],
       ["GET", `/api/channels/${ch}/analytics?range=7d`, V, 200],
+      ["GET", `/api/channels/${ch}/onair`, V, 403],
+      ["PUT", `/api/channels/${ch}/onair`, V, 403],
+      ["GET", `/api/channels/${ch}/onair`, E, 200],
       ["GET", `/api/channels/${ch}/settings`, V, 403],
       ["PUT", `/api/channels/${ch}/settings`, V, 403],
       ["POST", `/api/channels/${ch}/control/skip`, V, 403],
@@ -290,6 +293,9 @@ test("every route checks roles, cookie requests need the header, and status leak
       ["GET", `/api/channels/${ch}/settings`, E, 200],
       ["POST", `/api/channels/${ch}/library/scan`, E, 200],
       ["GET", "/api/channels/does-not-exist/library", E, 404],
+      ["GET", `/api/channels/${ch}/sources`, V, 403],
+      ["POST", `/api/channels/${ch}/library/bulk`, V, 403],
+      ["GET", `/api/channels/${ch}/sources`, E, 200],
     ];
     for (const [method, p, who, want] of cases) {
       const res = await srv.call(method, p, { ...who, body: method === "GET" ? undefined : {} });

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IconServer } from "../components/Icons";
+import { SectionLabel } from "../components/SectionLabel";
 import { REPO_URL } from "../site";
 
 export const metadata: Metadata = {
@@ -13,10 +14,10 @@ function Code({ children }: { children: string }) {
 
 export default function SelfHost() {
   return (
-    <article className="doc">
-      <span className="chip"><span className="chip-icon"><IconServer width={12} height={12} /></span>Self-host guide</span>
+    <article className="doc tone-blue">
+      <SectionLabel icon={<IconServer />}>Self-host guide</SectionLabel>
       <h1>Run ForeverStream on your own machine.</h1>
-      <p className="lede" style={{ marginLeft: 0 }}>
+      <p className="lede">
         One container plays your library around the clock, sends it to every platform you add, and serves the dashboard and the status feed the
         extension reads.
       </p>
@@ -79,6 +80,27 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         <li><strong>Direct links:</strong> choose <em>Stream from the link</em> for a video file or HLS address that ffmpeg can read.</li>
       </ul>
       <p>Only add videos you own or have permission to rebroadcast. Removing an item from the library never deletes the file.</p>
+      <h3>Pick what plays</h3>
+      <p>
+        Each video has an <em>On</em> box. Only videos that are on go into the rotation. Filter the list by title, date range,
+        where a video came from, length, or whether it has been played, then use <em>Turn on all shown</em> or
+        {" "}<em>Turn off all shown</em> to change everything the filter shows at once.
+      </p>
+      <h3 id="sources">Automatic sources</h3>
+      <p>Under <em>Automatic sources</em> on the Library tab, a channel can pull in new videos on its own. Each source checks on a timer you set (every 15 minutes at the most) and files land in <code className="inline">media/&lt;channel&gt;/sync/&lt;source&gt;</code>. Nothing is deleted here when it disappears from the source.</p>
+      <ul>
+        <li><strong>My past broadcasts:</strong> pick Twitch or YouTube and type your channel name. ForeverStream reads that channel&apos;s past broadcasts page with yt-dlp and downloads the newest ones it doesn&apos;t have yet. Kick isn&apos;t supported: it has no past broadcasts page that tools can read, so import Kick VODs one link at a time.</li>
+        <li><strong>Playlist or channel link:</strong> any YouTube playlist or channel page that yt-dlp can list.</li>
+        <li><strong>S3 folder:</strong> an S3-compatible bucket and folder (Amazon S3, Cloudflare R2, Backblaze B2, MinIO). Use an access key that can only read that bucket.</li>
+        <li><strong>Google Drive, Dropbox and more:</strong> through rclone, which the Docker image includes. Run <code className="inline">docker compose exec foreverstream rclone config --config /data/rclone.conf</code> once to add a remote, then enter it as <code className="inline">remote:folder</code>, for example <code className="inline">gdrive:Streams</code>.</li>
+      </ul>
+      <p>
+        Platforms&apos; terms: YouTube&apos;s terms don&apos;t allow downloading videos except through YouTube&apos;s own
+        features or with its written permission, and that includes your own channel. Twitch offers no supported way for
+        apps to download VODs. Downloading your own past broadcasts this way may go against those terms and could put your
+        account at risk. The safest ways to get your own footage are recording on the Uploads tab, YouTube Studio&apos;s
+        download button, and cloud folders you control.
+      </p>
 
       <h2>4. Add a destination</h2>
       <p>Use a separate channel for reruns, so your main channel stays yours.</p>
@@ -101,6 +123,82 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
         <li>Optional: paste a Discord webhook link to post go-live alerts in your server too.</li>
       </ol>
       <p>Chat commands: <code className="inline">!now</code>, <code className="inline">!next</code>, <code className="inline">!live</code>, <code className="inline">!vote</code> and, for moderators, <code className="inline">!skip</code>. Every reply is a template you can rewrite.</p>
+
+      <h2 id="vods">6. Record and upload your streams (optional)</h2>
+      <p>
+        The Uploads tab records your own live streams and turns each one into an MP4. It can send the MP4 to YouTube
+        (into a playlist, private or unlisted by default), to S3-compatible storage, and into the channel&apos;s 24/7
+        library. Everything is off until you turn it on, and the server never downloads anyone else&apos;s streams.
+      </p>
+      <h3>Record from OBS</h3>
+      <ol>
+        <li>On the Uploads tab, turn on <em>Record streams sent from OBS</em> and save. The tab shows an SRT address with a passphrase.</li>
+        <li>Open the UDP port (9000 by default) on your firewall. With Docker, the compose file already maps <code className="inline">9000:9000/udp</code>. Give each recording channel its own port and add a line for it.</li>
+        <li>In OBS, open Settings, Stream, pick <em>Custom</em>, paste the SRT address as the server and leave the key empty.</li>
+        <li>To keep streaming to Twitch or Kick, add them under <em>Relay while recording</em>. ForeverStream passes the stream on as it records, so you stream once.</li>
+      </ol>
+      <p>
+        Twitch and Kick don&apos;t offer a way for apps to download your past broadcasts, so recording at the source is
+        the reliable way. For older streams, download them yourself from the platform and drop the files in
+        {" "}<code className="inline">media/&lt;channel&gt;/inbox</code>. They&apos;re picked up once they stop growing.
+      </p>
+      <h3>Where FFmpeg comes in</h3>
+      <ul>
+        <li><strong>Recording:</strong> FFmpeg listens for OBS on SRT and writes the packets to a file as they arrive, with no re-encoding. The same process relays to Twitch or Kick.</li>
+        <li><strong>MP4:</strong> when you stop, FFmpeg copies the recording into an MP4 without re-encoding. With <em>Re-encode to 1080p30</em> on, it makes an H.264 and AAC file with steady keyframes, which plays smoothly in the 24/7 loop.</li>
+      </ul>
+      <h3>YouTube setup</h3>
+      <ol>
+        <li>In the Google Cloud console, create a project and turn on the <strong>YouTube Data API v3</strong>.</li>
+        <li>Set up the OAuth consent screen. While the app is in testing, add your own Google account as a test user.</li>
+        <li>Create an OAuth client ID of type <strong>Desktop app</strong> and copy the client ID and secret.</li>
+        <li>
+          On the server, run{" "}
+          <code className="inline">YT_CLIENT_ID=… YT_CLIENT_SECRET=… node dist/vod/youtube-auth.js</code> (in Docker:{" "}
+          <code className="inline">docker compose exec -e YT_CLIENT_ID=… -e YT_CLIENT_SECRET=… foreverstream node dist/vod/youtube-auth.js</code>).
+          Open the link it prints on the same machine, sign in with the YouTube account, and copy the refresh token it prints.
+        </li>
+        <li>On the Uploads tab, paste the client ID, secret and refresh token, add a playlist ID if you want one, and pick private or unlisted.</li>
+      </ol>
+      <p>
+        Things to know: Google allows 100 uploads a day per project by default. Refresh tokens for apps still in
+        testing stop working after 7 days, so run the helper again or publish the consent screen.
+      </p>
+      <h3>Cloud storage setup</h3>
+      <ol>
+        <li>Create a bucket with your provider (Amazon S3, Cloudflare R2, Backblaze B2, MinIO or another S3-compatible service).</li>
+        <li>Create an access key that can write to that bucket only.</li>
+        <li>On the Uploads tab, fill in the endpoint, region, bucket, folder prefix and keys. Turn on path-style addresses for MinIO and most self-hosted storage. R2 uses the region <code className="inline">auto</code>.</li>
+      </ol>
+      <p>Files are saved as <code className="inline">&lt;prefix&gt;&lt;channel&gt;/&lt;date&gt;-&lt;id&gt;.mp4</code>. Large files go up in 64 MB parts.</p>
+
+      <h2 id="onair">7. Live relay, schedule and overlays (optional)</h2>
+      <p>The <em>On air</em> tab controls what the channel shows besides the loop. Editors and owners can change it.</p>
+      <h3>Live relay</h3>
+      <p>
+        When you go live, the channel plays your live stream instead of the loop. When you stop, it picks the loop up where it
+        left off. There are two ways to feed it:
+      </p>
+      <ul>
+        <li><strong>From OBS (best):</strong> stream to the SRT address on the Uploads tab with recording on. The server passes a copy straight to the 24/7 channel and switches within a few seconds.</li>
+        <li><strong>From your channel link:</strong> paste your live page, such as <code className="inline">https://www.twitch.tv/yourname</code>. The server asks yt-dlp every so often whether you&apos;re live, so the switch can take up to the check interval. Pulling your own stream back from a platform this way may go against its terms.</li>
+      </ul>
+      <h3>Schedule</h3>
+      <p>
+        A block picks days, a start and end time, a folder inside the channel&apos;s media folder and an order. During a
+        block, only videos in that folder play, for example <code className="inline">highlights</code> in the evening and
+        everything overnight. A block that ends before it starts runs past midnight. Times use the server&apos;s time zone,
+        set with <code className="inline">TZ</code>. The block takes over after the current video, or straight away if you
+        tick <em>Switch right at the start time</em>. Videos you queue and chat votes still come first.
+      </p>
+      <h3>Overlays</h3>
+      <p>
+        FFmpeg draws them on the video as it plays, so they need a Quality other than <em>Send files as they are</em>.
+        You can show what&apos;s playing, a countdown to your next live stream (weekly times like <code className="inline">Mon 19:00</code>
+        or one-off dates), and an image such as a sponsor. Put images in <code className="inline">media/&lt;channel&gt;/overlays</code>.
+        The image shows at the start of each video and then every few minutes, for as long as you set. Text overlays need a
+        font: the Docker image includes one, and elsewhere you can set <code className="inline">OVERLAY_FONT</code> to a .ttf file.
+      </p>
 
       <h2 id="clips">Auto clips (preview)</h2>
       <p>

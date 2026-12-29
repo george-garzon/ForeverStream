@@ -53,7 +53,7 @@ def do_scan(job) -> str:
 def do_render(job) -> str:
     p = json.loads(job["payload"])
     clip = db.get_clip(p["clipId"])
-    if not clip:
+    if not clip or clip["status"] == "deleted":
         return "Clip was removed"
     source = db.source_of(clip["id"])
     layout = db.get_settings(job["channel"])["layout"]
@@ -63,6 +63,12 @@ def do_render(job) -> str:
     except Exception as exc:
         db.update_clip(clip["id"], status="failed", error=str(exc)[:500])
         raise
+    latest = db.get_clip(clip["id"])
+    if not latest or latest["status"] == "deleted":
+        # Deleted while it rendered: don't bring it back.
+        out.unlink(missing_ok=True)
+        thumb.unlink(missing_ok=True)
+        return "Clip was removed while rendering"
     db.update_clip(clip["id"], status="review", notes=notes, error=None)
     return "Rendered" + (f" ({'; '.join(notes)})" if notes else "")
 
