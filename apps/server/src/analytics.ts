@@ -109,6 +109,31 @@ export class Analytics {
   }
 
   /**
+   * One row per UTC day for the last `days` days, oldest first: hours on air and average viewers.
+   * `avgViewers` is null on days with no viewer samples. Used to track progress toward platform thresholds.
+   */
+  daily(days: number): Array<{ date: string; onAirHours: number; avgViewers: number | null }> {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+    const rows = new Map<string, { onAirSec: number; viewerSum: number; samples: number }>();
+    for (let i = days - 1; i >= 0; i--) {
+      rows.set(new Date(today.getTime() - i * 86400_000).toISOString().slice(0, 10), { onAirSec: 0, viewerSum: 0, samples: 0 });
+    }
+    for (const b of this.buckets) {
+      const row = rows.get(b.t.slice(0, 10));
+      if (!row) continue;
+      row.onAirSec += b.onAirSec;
+      row.viewerSum += b.viewerSum;
+      row.samples += b.viewerSamples;
+    }
+    return [...rows.entries()].map(([date, r]) => ({
+      date,
+      onAirHours: +(r.onAirSec / 3600).toFixed(2),
+      avgViewers: r.samples ? +(r.viewerSum / r.samples).toFixed(1) : null,
+    }));
+  }
+
+  /**
    * Summary for a time range. Hourly points for 24h and 7d; daily points for longer ranges.
    * `titles` maps library ids to titles for the top videos list.
    */

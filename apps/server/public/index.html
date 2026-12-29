@@ -353,6 +353,38 @@
             </table>
           </div>
         </div>
+
+        <!-- Monetization -->
+        <div class="row between wrap-row spaced-h">
+          <div>
+            <h2>Monetization</h2>
+            <p class="muted small" id="money-sub">Where this channel stands on each platform's rules for earning.</p>
+          </div>
+          <button class="btn btn-sm" id="money-refresh" type="button" hidden>Check again</button>
+        </div>
+        <div class="card" id="money-empty" hidden>
+          <p class="muted">Add a Twitch, YouTube or Kick destination in Settings to see where this channel stands.</p>
+        </div>
+        <div class="card" id="money-policy-card" hidden>
+          <h3>Rules for reruns</h3>
+          <p class="muted small">Each platform's rules for pre-recorded and repeated content, checked against this channel's setup.</p>
+          <ul class="money-list" id="money-policy"></ul>
+        </div>
+        <div class="card" id="money-progress-card" hidden>
+          <h3>Progress to earning</h3>
+          <p class="muted small" id="money-progress-note"></p>
+          <div id="money-progress"></div>
+        </div>
+        <div class="card" id="money-earnings-card" hidden>
+          <h3>Earnings</h3>
+          <p class="muted small">Only what each platform's API shares. Where it shares nothing, this says so.</p>
+          <div class="money-grid" id="money-earnings"></div>
+        </div>
+        <div class="card" id="money-inputs-card" hidden>
+          <h3>Numbers ForeverStream can't read</h3>
+          <p class="muted small">Copy these from each platform's dashboard. They fill in the progress bars until an API can give the real number.</p>
+          <form id="money-inputs" class="stack-sm"></form>
+        </div>
       </section>
 
       <!-- Clips -->

@@ -90,6 +90,44 @@
       hasViewerData: true,
     };
   }
+  const monetization = () => {
+    const r = (metric, label, target, value, source, window) => ({ metric, label, target, value, source: value === null ? null : source, window, share: value === null ? null : Math.min(1, value / target), met: value !== null && value >= target });
+    const yt = { label: "YouTube Partner Program overview", url: "https://support.google.com/youtube/answer/72851" };
+    const tw = { label: "Twitch Affiliate Program FAQ", url: "https://help.twitch.tv/s/article/twitch-affiliate-program-faq" };
+    const either = (hours, shorts) => ({ anyOf: [r("watchHours12mo", "Public watch hours", hours, 2140, "manual", "in the last 12 months"), r("shortsViews90d", "Shorts views", shorts, null, null, "in the last 90 days")] });
+    return {
+      checkedAt: "2026-12-29", platforms: ["twitch", "youtube"], historyDays: 90, earningsReadAt: iso(4 * 60_000),
+      policy: [
+        { id: "twitch-rerun-title", platform: "twitch", severity: "warn", title: "Twitch asks reruns to start the title with [Rerun]", detail: "This channel's titles start with \"[24/7 Rerun] {title}\". Twitch's help page asks for \"[Rerun]\" at the very start of the title of any pre-recorded stream.", fix: { label: "Start titles with [Rerun]", patch: {} }, source: { label: "On-Demand Content on Twitch", url: "https://help.twitch.tv/s/article/video-on-demand" } },
+        { id: "youtube-archive", platform: "youtube", severity: "warn", title: "YouTube may not save broadcasts longer than 12 hours", detail: "This channel restarts every 47.5 hours. YouTube says a live stream over 12 hours \"may not be captured at all\", and watch hours from a live stream that isn't saved as a video don't count toward the Partner Program.", fix: { label: "Restart every 11.5 hours", patch: {} }, source: { label: "Archive live streams", url: "https://support.google.com/youtube/answer/6247592" } },
+        { id: "twitch-rerun-label", platform: "twitch", severity: "check", title: "Tick Rerun in Twitch's Edit Stream Info", detail: "Twitch also asks you to tick the Rerun box and to start your go-live notification with [Rerun]. ForeverStream doesn't set either of these, so do it once in your Twitch dashboard.", source: { label: "On-Demand Content on Twitch", url: "https://help.twitch.tv/s/article/video-on-demand" } },
+      ],
+      progress: {
+        twitch: [{ id: "twitch-affiliate", name: "Twitch Affiliate", unlocks: "Payouts from subs, Bits and ads", upcoming: false, eligible: true, alsoNeeded: ["Two-factor authentication on the Twitch account"], sources: [tw], requirements: [
+          r("followers", "Followers", 25, 212, "twitch"), r("hoursStreamed30d", "Hours streamed", 4, 701.3, "measured", "in the last 30 days"),
+          r("daysStreamed30d", "Days streamed", 4, 30, "measured", "in the last 30 days"), r("viewerDays30d", "Days with 3 or more average viewers", 4, 30, "measured", "in the last 30 days")] }],
+        youtube: [
+          { id: "youtube-early", name: "YouTube Partner Program, early features", unlocks: "Channel memberships, Super Chat, Super Stickers, Super Thanks and Shopping", upcoming: false, eligible: false, alsoNeeded: [], sources: [yt], requirements: [r("subscribers", "Subscribers", 500, 640, "youtube"), r("publicUploads90d", "Public uploads", 3, 9, "manual", "in the last 90 days"), either(3000, 3000000)] },
+          { id: "youtube-ads-2027", name: "YouTube Partner Program, ad revenue from 1 February 2027", unlocks: "A share of ad and YouTube Premium revenue", upcoming: true, effectiveFrom: "2027-02-01", appliesTo: "New applicants.", eligible: false, alsoNeeded: [], sources: [yt], requirements: [r("subscribers", "Subscribers", 1000, 640, "youtube"), either(8000, 20000000)] },
+        ],
+      },
+      earnings: [
+        { platform: "youtube", account: "Night Owl Reruns", counts: {}, lines: [
+          { label: "Super Chat and Super Stickers, last 30 days", value: "USD 48.50 from 11", status: "ok", note: "What viewers paid, before YouTube's share. Totals are per currency." },
+          { label: "Ad and Premium revenue", value: null, status: "needs-permission", note: "YouTube shares revenue only through its Analytics API, with a separate monetary reporting permission and only for channels already in the Partner Program." } ] },
+        { platform: "twitch", account: "nightowl_247", counts: {}, lines: [
+          { label: "Subscriptions", value: "14 subs, 16 sub points", status: "ok", note: "Includes gifted subs." },
+          { label: "Bits cheered this month", value: null, status: "needs-permission", note: "The Twitch token in Settings needs the bits:read permission." },
+          { label: "Ad revenue and payouts", value: null, status: "not-offered", note: "Twitch's API has no revenue, ad earnings or payout data." } ] },
+      ],
+      inputs: { youtube: { watchHours12mo: 2140, publicUploads90d: 9 }, twitch: {}, kick: {} },
+      manualFields: {
+        youtube: [{ metric: "watchHours12mo", label: "Public watch hours, last 12 months", hint: "YouTube Studio > Earn" }, { metric: "shortsViews90d", label: "Shorts views, last 90 days", hint: "YouTube Studio > Earn" }, { metric: "publicUploads90d", label: "Public uploads, last 90 days", hint: "YouTube Studio > Earn" }],
+        twitch: [{ metric: "followers", label: "Followers", hint: "Filled in from Twitch when it's connected in Settings" }],
+        kick: [],
+      },
+    };
+  };
   const signedOut = location.hash === "#sign-in";
   const json = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }));
   window.fetch = (input, init = {}) => {
@@ -137,6 +175,7 @@
     if (p === "/api/settings") return json(settings);
     if (p === "/api/library") return json({ items, queue: [items[3].id], jobs: [{ id: "j1", url: "https://example.com/past-broadcast", status: "running", message: "[download]  62.4% of 1.82GiB at 9.1MiB/s ETA 01:20", startedAt: iso(120_000) }] });
     if (p === "/api/analytics") return json(analytics(url.searchParams.get("range") || "7d"));
+    if (p === "/api/monetization") return json(monetization());
     if (p === "/api/users") return method === "GET" ? json({ users }) : json({ error: "Adding people is off in the demo." }, 400);
     if (p.startsWith("/api/clips")) return json({ error: "Auto clips needs its own service, so it isn't in this demo." }, 503);
     if (p === "/api/logs") return json({ logs: [
