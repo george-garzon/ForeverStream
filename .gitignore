@@ -9,3 +9,7 @@ apps/server/data/
 apps/server/media/
 taste/*/source.*
 .DS_Store
+apps/server/clipper-data/
+apps/server/clips/
+__pycache__/
+*.pyc

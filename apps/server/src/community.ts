@@ -23,6 +23,9 @@ export class Community {
   private poll: NodeJS.Timeout | null = null;
   private configKey = "";
 
+  /** Set by the channel when auto clips is available: marks the moment just played. */
+  onClip: ((user: string) => Promise<void>) | null = null;
+  private lastClip = 0;
   /** Live status of the rerun channel itself, for viewer counts. */
   rerun: LiveStatus | null = null;
 
@@ -187,6 +190,18 @@ export class Community {
         this.playlist.voteWinner = leader.id;
         reply(s.messages.voteCounted, { leader: leader.n, votes: leader.votes });
         break;
+      }
+      case "!clip": {
+        if (!this.onClip || !this.streamer.now || this.streamer.now.isStinger) return;
+        const now = Date.now();
+        if (now - this.lastClip < 120_000) return;
+        this.lastClip = now;
+        this.analytics.count("commands");
+        this.onClip(m.user).then(
+          () => this.chat?.say(`@${m.user} Clip marked. It goes to the review queue.`),
+          (err) => this.log.warn(`!clip failed: ${(err as Error).message}`),
+        );
+        return;
       }
       case "!skip":
         if (m.isMod) this.streamer.skip();

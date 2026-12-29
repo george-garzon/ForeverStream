@@ -48,6 +48,7 @@
         <button role="tab" data-tab="library">Library</button>
         <button role="tab" data-tab="destinations" data-min-role="editor">Destinations</button>
         <button role="tab" data-tab="analytics">Analytics</button>
+        <button role="tab" data-tab="clips">Clips</button>
         <button role="tab" data-tab="settings" data-min-role="editor">Settings</button>
         <button role="tab" data-tab="channels" data-min-role="owner">Channels</button>
         <button role="tab" data-tab="team" data-min-role="owner">Team</button>
@@ -266,6 +267,106 @@
               <tbody id="top-items"></tbody>
             </table>
           </div>
+        </div>
+      </section>
+
+      <!-- Clips -->
+      <section data-panel="clips" hidden>
+        <div class="card" id="clips-off" hidden>
+          <h2>Auto clips isn't set up</h2>
+          <p class="muted" id="clips-off-text">Run the clipper service next to this server and set CLIPPER_URL and CLIPPER_TOKEN. The self-host guide has the steps.</p>
+        </div>
+        <div id="clips-on" class="stack" hidden>
+          <div class="card">
+            <div class="row between wrap-row">
+              <div>
+                <h2>Find clips</h2>
+                <p class="muted small">Scans a past stream's volume and, when a chat log sits next to the video, its chat. Moments land in the review queue.</p>
+              </div>
+              <span class="muted small" id="clip-tools"></span>
+            </div>
+            <div class="row gap wrap-row" data-min-role="editor">
+              <select id="clip-item" aria-label="Video to scan"></select>
+              <button class="btn btn-primary" id="clip-scan">Find clips</button>
+              <button class="btn" id="clip-scan-all">Scan every video</button>
+            </div>
+            <ul class="jobs" id="clip-jobs"></ul>
+          </div>
+
+          <div class="card">
+            <div class="row between wrap-row">
+              <h2>Review queue</h2>
+              <div class="segmented" role="group" aria-label="Show clips">
+                <button data-clip-filter="review" aria-pressed="true">To review</button>
+                <button data-clip-filter="approved">Approved</button>
+                <button data-clip-filter="posted">Posted</button>
+                <button data-clip-filter="rejected">Rejected</button>
+                <button data-clip-filter="">All</button>
+              </div>
+            </div>
+            <p class="error" id="clip-error" role="alert"></p>
+            <div class="clip-grid" id="clip-grid"></div>
+            <p class="muted" id="clip-empty">Nothing here yet. Find clips above, or type !clip in the rerun channel's chat.</p>
+          </div>
+
+          <form class="card" id="clip-settings" data-min-role="editor">
+            <h2>Clip settings</h2>
+            <h3 class="spaced-h">What counts as a moment</h3>
+            <div class="fields">
+              <label>Preset <select name="preset" id="clip-preset"></select><span class="hint" id="clip-preset-hint"></span></label>
+              <label>Clips per video, at most <input name="maxClipsPerVideo" type="number" min="1" max="20" /></label>
+              <label>Chat spike (times busier than usual) <input name="overrides.chatSpike" type="number" step="0.1" min="1.1" placeholder="from preset" /></label>
+              <label>Volume jump (LU above normal) <input name="overrides.loudLU" type="number" step="0.5" min="1" placeholder="from preset" /></label>
+              <label>Shortest clip (seconds) <input name="overrides.minLen" type="number" min="5" max="180" placeholder="from preset" /></label>
+              <label>Longest clip (seconds) <input name="overrides.maxLen" type="number" min="5" max="180" placeholder="from preset" /></label>
+              <label>Lead-in before the moment (seconds) <input name="overrides.leadIn" type="number" min="0" max="60" placeholder="from preset" /></label>
+              <label>Gap between clips (seconds) <input name="overrides.cooldown" type="number" min="0" max="1800" placeholder="from preset" /></label>
+              <label>Lowest score to keep (0 to 1) <input name="minScore" type="number" step="0.05" min="0" max="1" /></label>
+              <label class="check"><input type="checkbox" name="sceneSnap" /> Start and end clips on scene changes</label>
+            </div>
+
+            <h3 class="spaced-h">Layout</h3>
+            <div class="fields">
+              <label>Template <select name="layout.template" id="clip-template"></select></label>
+              <label>Webcam share of the height <input name="layout.camShare" type="range" min="0.2" max="0.6" step="0.01" /></label>
+              <label>Stream crop, left to right <input name="layout.gameCenter" type="range" min="0" max="1" step="0.01" /></label>
+              <label>Caption style <select name="layout.captionStyle"><option value="bold">Bold, one word lit up</option><option value="clean">Clean</option></select></label>
+              <label class="check"><input type="checkbox" name="layout.captions" /> Add captions</label>
+            </div>
+            <div class="calibrate">
+              <p class="muted small">Webcam area: load a frame, then drag a box around your webcam. Every clip in this channel uses it.</p>
+              <div class="row gap wrap-row">
+                <input id="frame-time" type="number" min="0" value="120" aria-label="Seconds into the video" />
+                <button class="btn btn-sm" type="button" id="frame-load">Load frame</button>
+                <button class="btn btn-sm" type="button" id="cam-detect">Find my webcam</button>
+                <button class="btn btn-sm" type="button" id="cam-clear">Clear webcam area</button>
+                <span class="muted small" id="cam-text"></span>
+              </div>
+              <div class="frame-wrap" id="frame-wrap" hidden>
+                <img id="frame-img" alt="A frame from the selected video" />
+                <div class="cam-box" id="cam-box" hidden></div>
+              </div>
+            </div>
+
+            <h3 class="spaced-h">YouTube Shorts</h3>
+            <p class="muted small">Off until you turn it on. Only clips you approve are posted, one at a time when you press Post. Uses your own Google OAuth app; the self-host guide shows how to make one.</p>
+            <div class="fields">
+              <label class="check"><input type="checkbox" name="youtube.enabled" /> Allow posting to YouTube</label>
+              <label>Who can see new posts
+                <select name="youtube.privacy"><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select>
+              </label>
+              <label>OAuth client ID <input name="youtube.clientId" autocomplete="off" /></label>
+              <label>OAuth client secret <input name="youtube.clientSecret" type="password" autocomplete="off" /></label>
+              <label>Refresh token <input name="youtube.refreshToken" type="password" autocomplete="off" /></label>
+              <label>Posts per day, at most <input name="youtube.dailyCap" type="number" min="0" max="90" /></label>
+              <label>Title <input name="youtube.titleTemplate" /><span class="hint">{title} is the clip title. Keep #shorts in it.</span></label>
+              <label>Description <input name="youtube.descriptionTemplate" /><span class="hint">{channel} and {watchUrl} are filled in</span></label>
+            </div>
+            <div class="row gap">
+              <button class="btn btn-primary" type="submit">Save clip settings</button>
+              <span class="muted small" id="clip-saved" role="status"></span>
+            </div>
+          </form>
         </div>
       </section>
 

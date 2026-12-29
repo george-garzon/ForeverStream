@@ -203,6 +203,8 @@ export class Library {
     mkdirSync(dir, { recursive: true });
     const child = spawn(this.env.ytdlp, [
       "--no-playlist",
+      // Keep the chat replay next to the video when the site has one, so auto clips can read it.
+      "--write-subs", "--sub-langs", "live_chat,rechat", "--no-abort-on-error",
       "--restrict-filenames",
       "-f", "bv*[height<=1080]+ba/b[height<=1080]/b",
       "--merge-output-format", "mp4",

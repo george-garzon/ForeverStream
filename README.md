@@ -7,6 +7,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 | Website | `apps/web` | Next.js marketing site and docs: landing page, self-host guide, extension page |
 | Server | `apps/server` | The 24/7 streaming app with a web dashboard (email-code sign-in, team accounts, analytics) |
 | Extension | `apps/extension` | Chrome extension: now playing, up next, live badge and go-live notifications |
+| Auto clips | `apps/clipper` | Optional Python worker: finds moments from chat and volume, renders vertical clips, review queue, YouTube Shorts |
 | Design | `taste/foreverstream` | The design taste canvas: tokens, rules and reference pieces |
 
 ## What the server does
