@@ -63,7 +63,7 @@ async function call(cfg: S3Config, method: string, url: URL, body?: Buffer, cont
   return res;
 }
 
-export async function uploadFile(cfg: S3Config, file: string, key: string, onProgress?: (f: number) => void): Promise<string> {
+export async function uploadFile(cfg: S3Config, file: string, key: string, onProgress?: (f: number) => void, contentType = "video/mp4"): Promise<string> {
   if (!cfg.endpoint || !cfg.bucket || !cfg.accessKeyId || !cfg.secretAccessKey) throw new Error("Storage needs an endpoint, bucket and access keys");
   const size = (await stat(file)).size;
   const target = objectUrl(cfg, key);
@@ -72,13 +72,13 @@ export async function uploadFile(cfg: S3Config, file: string, key: string, onPro
     if (size <= PART) {
       const buf = Buffer.alloc(size);
       await fh.read(buf, 0, size, 0);
-      await call(cfg, "PUT", target, buf, "video/mp4");
+      await call(cfg, "PUT", target, buf, contentType);
       onProgress?.(1);
       return target.toString();
     }
     const createUrl = new URL(target);
     createUrl.searchParams.set("uploads", "");
-    const created = await (await call(cfg, "POST", createUrl, undefined, "video/mp4")).text();
+    const created = await (await call(cfg, "POST", createUrl, undefined, contentType)).text();
     const uploadId = /<UploadId>([^<]+)<\/UploadId>/.exec(created)?.[1];
     if (!uploadId) throw new Error("Storage didn't start a multipart upload");
     const etags: string[] = [];

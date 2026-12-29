@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { copyFile, mkdir, readdir, rename, stat, unlink } from "node:fs/promises";
+import { copyFile, mkdir, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Destination, Env, Settings } from "../config.js";
@@ -424,6 +424,25 @@ export class VodManager {
     }
   }
 
+  /**
+   * Stores the title, date and a still picture beside the video, as <name>.json and <name>.jpg. The website's
+   * channel pages read them. They go up before the video, so a video that is there already has both.
+   */
+  private async uploadDetails(r: VodRecord, mp4: string, key: string): Promise<void> {
+    const local = path.join(this.recDir, r.id);
+    try {
+      await writeFile(`${local}.json`, JSON.stringify({ title: r.title, startedAt: r.startedAt, durationSec: r.durationSec }));
+      await s3.uploadFile(this.settings.s3, `${local}.json`, key.replace(/\.mp4$/, ".json"), undefined, "application/json");
+      // A fifth of the way in is usually past the "starting soon" screen.
+      const still = await run(this.env.ffmpeg, ["-hide_banner", "-loglevel", "error", "-y", "-ss", String(Math.floor(r.durationSec / 5)), "-i", mp4,
+        "-frames:v", "1", "-vf", "scale=960:-2", "-q:v", "4", `${local}.jpg`], 60_000);
+      if (still.code !== 0) throw new Error(still.stderr.trim().split("\n").pop() || "ffmpeg made no picture");
+      await s3.uploadFile(this.settings.s3, `${local}.jpg`, key.replace(/\.mp4$/, ".jpg"), undefined, "image/jpeg");
+    } finally {
+      for (const ext of ["json", "jpg"]) await unlink(`${local}.${ext}`).catch(() => undefined);
+    }
+  }
+
   private async process(r: VodRecord): Promise<void> {
     const s = this.settings;
     r.status = "processing";
@@ -515,6 +534,7 @@ export class VodManager {
 
     await step("storage", s.s3.enabled, async () => {
       const key = `${s.s3.prefix.replace(/^\/+/, "")}${this.slug}/${date.toISOString().slice(0, 10)}-${r.id}.mp4`;
+      await this.uploadDetails(r, mp4, key).catch((err) => this.log.warn(`No title or picture stored for ${r.title}: ${(err as Error).message}`));
       await s3.uploadFile(s.s3, mp4, key, (f) => {
         r.steps.storage.detail = `Uploading ${Math.round(f * 100)}%`;
       });

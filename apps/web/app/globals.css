@@ -626,6 +626,67 @@ code.inline { font-family: var(--mono); font-size: 0.875em; padding: 2px 6px; bo
 .dash :is(th, td):last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .dash-top table { margin-top: 10px; }
 
+/* ---------- Channel pages (/channel/<name>) and their editor ---------- */
+.ch { padding-top: 56px; padding-bottom: 112px; }
+.ch-head h1, .ch-title { margin: 0; font-weight: 400; font-size: clamp(36px, 4.6vw, 54px); line-height: 1.02; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.ch-head > p { max-width: 640px; margin: 16px 0 0; font: 300 18px/1.5 var(--serif); letter-spacing: -0.01em; color: var(--ink-2); white-space: pre-line; overflow-wrap: anywhere; }
+.ch-head > .btn { margin-top: 20px; }
+.ch-notice { margin: 0 0 24px; padding: 12px 16px; border-radius: 12px; background: var(--tone-wash); color: var(--tone-ink); font-size: 14px; }
+.ch-notice b { font-weight: 500; }
+.ch-links { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; padding: 0; font-size: 14px; }
+.ch-links a { display: block; padding: 5px 12px; border-radius: 999px; background: var(--tone-wash); color: var(--tone-ink); text-decoration: none; }
+.ch-links a:hover { text-decoration: underline; }
+.ch-tabs { display: flex; gap: 24px; margin-top: 36px; border-bottom: 1px solid var(--line); font-weight: 500; font-size: 15px; }
+.ch-tabs a { margin-bottom: -1px; padding: 12px 0; border-bottom: 2px solid transparent; color: var(--ink-3); text-decoration: none; transition: color 150ms var(--ease); }
+.ch-tabs a:hover { color: var(--ink); }
+.ch-tabs [aria-current] { border-color: var(--tone-accent); color: var(--ink); }
+.ch-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin: 32px 0 20px; }
+.ch-bar h2 { margin: 0; font-weight: 400; font-size: 28px; line-height: 1.15; letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.ch-bar h2 small { margin-left: 6px; font-size: 15px; letter-spacing: 0; color: var(--ink-3); }
+.ch-back { display: inline-block; margin-bottom: 12px; font-weight: 500; font-size: 14px; color: var(--tone-ink); text-decoration: none; }
+.ch-back:hover { text-decoration: underline; }
+.ch-find { display: flex; flex-wrap: wrap; gap: 8px; }
+.ch-find.field :is(input, select) { flex: 1 1 200px; width: auto; min-width: 0; }
+.ch-bar .ch-find { flex: 0 1 540px; }
+.ch-videos, .ch-covers, .ch-rows { list-style: none; margin: 0; padding: 0; }
+.ch-videos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 16px; }
+.ch-covers { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 28px 16px; }
+.ch-videos a, .ch-covers a { display: block; font-size: 14px; color: var(--ink-3); text-decoration: none; }
+.ch-videos b, .ch-covers b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 10px; font-weight: 500; font-size: 15px; line-height: 1.4; letter-spacing: -0.01em; color: var(--ink); overflow-wrap: anywhere; }
+.ch-picture { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: var(--radius-md); overflow: hidden; background: var(--tone-wash); color: var(--tone-ink); box-shadow: var(--ring); }
+.ch-covers .ch-picture { aspect-ratio: 3 / 4; }
+.ch-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 300ms var(--ease-out); }
+a:hover > .ch-picture img { transform: scale(1.03); }
+.ch-picture small { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 6px; background: rgba(17, 17, 17, 0.78); color: #fff; font-weight: 500; font-size: 12px; font-variant-numeric: tabular-nums; }
+.ch-empty { margin: 24px 0; color: var(--ink-3); }
+.ch-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 40px; font-size: 14px; color: var(--ink-3); }
+.ch-pager :is(a, button) { display: inline-block; min-width: 40px; padding: 10px 12px; border: 0; border-radius: 10px; background: var(--surface); box-shadow: var(--ring); color: var(--ink); font: 500 14px/20px var(--sans); text-align: center; text-decoration: none; cursor: pointer; }
+.ch-pager :is(a, button):hover { background: var(--panel); }
+.ch-pager button:disabled { opacity: 0.5; cursor: default; }
+.ch-pager [aria-current] { background: var(--tone-wash); color: var(--tone-ink); }
+.ch-player { border-radius: 20px; overflow: hidden; background: #000; }
+.ch-player video { display: block; width: 100%; max-height: 76vh; aspect-ratio: 16 / 9; }
+.ch-player p { margin: 0; padding: 14px 18px; background: var(--bad-wash); color: var(--bad-ink); font-size: 14px; }
+.ch-title { margin-top: 24px; font-size: clamp(26px, 3vw, 36px); line-height: 1.12; }
+.ch-meta { margin: 8px 0 0; color: var(--ink-3); }
+.ch-form.field { display: grid; gap: 18px; margin-top: 32px; padding: 24px; }
+.ch-form .field-hint { margin: -8px 0 0; }
+.ch-form .btn { justify-self: start; }
+/* Stays in sight at the bottom of the window, wherever the change was made. */
+.ch-status { position: sticky; bottom: 16px; z-index: 1; width: fit-content; max-width: 100%; margin: 16px auto 0; }
+.ch-status p { margin: 0; box-shadow: var(--lift); }
+.ch-check { display: flex; align-items: flex-start; gap: 12px; min-width: 0; font-size: 15px; cursor: pointer; }
+.ch-check input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--tone-accent); }
+.ch-check span { min-width: 0; overflow-wrap: anywhere; }
+.ch-edit small { display: block; font-size: 13px; color: var(--ink-3); }
+.ch-edit .ch-bar small { display: inline; }
+.ch-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
+.ch-bulk .ch-check { margin-right: auto; }
+.ch-bulk.field select { width: auto; max-width: 220px; min-height: 42px; padding-block: 8px; }
+.ch-rows { margin-top: 16px; }
+.ch-rows li { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.ch-grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
 /* ---------- 404: three centred lines on a bare page, no nav or footer ---------- */
 body:has(.not-found) { background: var(--floor); }
 body:has(.not-found, .auth, .dash) :is(.nav-wrap, .footer) { display: none; }
@@ -658,6 +719,8 @@ body:has(.not-found, .auth, .dash) :is(.nav-wrap, .footer) { display: none; }
   .flow { grid-template-columns: 1fr; gap: 8px; }
   .flow-arrow { transform: rotate(90deg); height: 32px; justify-self: center; }
   .footer-grid { grid-template-columns: 1fr 1fr; }
+  .ch-covers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ch-videos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
   :root { --gutter: 10px; }
@@ -672,6 +735,9 @@ body:has(.not-found, .auth, .dash) :is(.nav-wrap, .footer) { display: none; }
   .dash-two { grid-template-columns: minmax(0, 1fr); }
   .dash-tiles { grid-template-columns: 1fr 1fr; }
   .auth-home { top: 28px; left: 20px; }
+  .ch { padding-top: 32px; }
+  .ch-covers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ch-videos { grid-template-columns: minmax(0, 1fr); }
   .auth-card { padding: 28px 20px; }
   .section { padding: 80px 0; }
   .grid-2, .feature-list, .steps, .grid-4 { grid-template-columns: 1fr; }

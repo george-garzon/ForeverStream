@@ -49,7 +49,7 @@ const websiteSource = (): Source => ({
 });
 
 /** Runs a customer's channels from the website. Everyday controls only: stream keys and settings stay on the server. */
-export function HostedDashboard({ email, sample = false, first = null }: { email: string; sample?: boolean; first?: First | null }) {
+export function HostedDashboard({ email, sample = false, channelPage = false, first = null }: { email: string; sample?: boolean; channelPage?: boolean; first?: First | null }) {
   const [source] = useState<Source>(() => (sample ? sampleSource() : websiteSource()));
   const [account, setAccount] = useState<Account | null>(first?.account ?? null);
   const [id, setId] = useState("");
@@ -187,7 +187,7 @@ export function HostedDashboard({ email, sample = false, first = null }: { email
           {offline && <p className="field-error" role="status">{offline}</p>}
           {error && <p className="field-error" role="alert">{error}</p>}
           {page === "account" ? (
-            <AccountPage email={email} account={account} onLogOut={logOut} />
+            <AccountPage email={email} account={account} channelPage={channelPage} onLogOut={logOut} />
           ) : !account ? (
             !offline && <p className="muted">Loading your channels…</p>
           ) : !channel ? (
@@ -336,7 +336,7 @@ function Analytics({ source, channel }: { source: Source; channel: string }) {
   );
 }
 
-function AccountPage({ email, account, onLogOut }: { email: string; account: Account | null; onLogOut: () => void }) {
+function AccountPage({ email, account, channelPage, onLogOut }: { email: string; account: Account | null; channelPage: boolean; onLogOut: () => void }) {
   const plan = account?.plan;
   return (
     <div className="card">
@@ -349,6 +349,7 @@ function AccountPage({ email, account, onLogOut }: { email: string; account: Acc
       </dl>
       <p>To change stream keys, add videos or get more space, ask us and we&apos;ll set it up.</p>
       <div className="dash-actions">
+        {channelPage && <a className="btn btn-primary" href="/account/channel">Your channel page</a>}
         <a className="btn btn-secondary" href="/#hosted">Contact us</a>
         <button className="btn btn-secondary" type="button" onClick={onLogOut}>Log out</button>
       </div>

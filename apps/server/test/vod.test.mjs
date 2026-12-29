@@ -280,3 +280,35 @@ test("S3: uploads a small file with a signed PUT", async () => {
     server.close();
   }
 });
+
+test("storage: the title and a picture go up before the video", async () => {
+  const http = await import("node:http");
+  const got = [];
+  const srv = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (d) => chunks.push(d)).on("end", () => {
+      got.push({ key: req.url, type: req.headers["content-type"], body: Buffer.concat(chunks) });
+      res.end();
+    });
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const { vm, mediaDir } = manager();
+  mkdirSync(path.join(mediaDir, "inbox"), { recursive: true });
+  const made = await run(["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=5", "-c:v", "libx264", path.join(mediaDir, "inbox", "Boss rush.mp4")]);
+  assert.equal(made.code, 0, made.err);
+  vm.update({ minDurationSec: 1, library: false, s3: { enabled: true, endpoint: `http://127.0.0.1:${srv.address().port}`, bucket: "b", accessKeyId: "AK", secretAccessKey: "SK", prefix: "customers/owl/" } });
+  try {
+    await vm.scanInbox();
+    await vm.scanInbox();
+    await until(() => vm.history[0]?.status === "done");
+    const id = vm.history[0].id;
+    assert.deepEqual(got.map((g) => g.key.replace(/\d{4}-\d\d-\d\d/, "DAY")), ["json", "jpg", "mp4"].map((e) => `/b/customers/owl/test/DAY-${id}.${e}`));
+    assert.deepEqual(got.map((g) => g.type), ["application/json", "image/jpeg", "video/mp4"]);
+    assert.deepEqual(JSON.parse(got[0].body), { title: "Boss rush", startedAt: vm.history[0].startedAt, durationSec: 5 });
+    assert.equal(got[1].body.subarray(0, 2).toString("hex"), "ffd8");
+    assert.deepEqual(readdirSync(path.join(mediaDir, ".recordings")), [`${id}.mp4`]);
+  } finally {
+    vm.shutdown();
+    srv.close();
+  }
+});

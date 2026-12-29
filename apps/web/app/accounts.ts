@@ -27,7 +27,8 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 const shared = globalThis as typeof globalThis & { accountsDb?: DatabaseSync };
 
-function db(): DatabaseSync {
+/** The website's database. Other modules keep their own tables in it. */
+export function db(): DatabaseSync {
   if (shared.accountsDb) return shared.accountsDb;
   const dir = process.env.DATA_DIR || path.join(/* turbopackIgnore: true */ process.cwd(), "data");
   mkdirSync(dir, { recursive: true });
@@ -106,11 +107,11 @@ export async function currentAccount(): Promise<Account | null> {
   return row ? { id: String(row.id), email: String(row.email), createdAt: Number(row.created_at) } : null;
 }
 
-/** Reads a small JSON body. Requiring JSON keeps other sites from posting here with a plain form. */
-export async function readJson(request: Request): Promise<Record<string, unknown> | null> {
+/** Reads a JSON body of up to `max` characters. Requiring JSON keeps other sites from posting here with a plain form. */
+export async function readJson(request: Request, max = 2000): Promise<Record<string, unknown> | null> {
   if (!request.headers.get("content-type")?.startsWith("application/json")) return null;
   const raw = await request.text();
-  if (raw.length > 2000) return null;
+  if (raw.length > max) return null;
   try {
     const body = JSON.parse(raw);
     return body && typeof body === "object" ? body : null;

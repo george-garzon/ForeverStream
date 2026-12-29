@@ -69,6 +69,20 @@ A customer you host logs in on the website and runs their channel at `/account`:
 
 `channels` and `plan` are optional. Set `channels` whenever customers share a server: without it, the customer can run every channel there. The file holds admin tokens, so keep it readable only by the website, and use `https` addresses.
 
+### Channel pages for hosted customers
+
+A customer whose video storage you host gets a public page at `/channel/<name>` with their past streams, a library of collections (games, series, topics) and a player. They pick the name, choose what shows and sort their videos at `/account/channel`.
+
+1. Set the `HOSTED_S3_*` values from `apps/web/.env.example` to the bucket you keep customers' videos in.
+2. On the customer's server, turn on S3 storage in the VOD uploader with that bucket and a prefix of their own, such as `customers/night-owl/`.
+3. Name the same folder in `hosts.json` in the website's `DATA_DIR`, by the email the customer logs in with. It goes in the same entry as `url` and `token`:
+
+```json
+{ "customer@example.com": { "url": "…", "token": "…", "storage": "customers/night-owl/" } }
+```
+
+Remove `storage` and the page goes offline at once; links to videos already open keep playing for up to a day. Everything in the folder is offered to that customer, so never give two customers the same one.
+
 Full setup, settings and API reference: the self-host page of the website (`apps/web/app/self-host/page.tsx`).
 
 ## Use it responsibly
