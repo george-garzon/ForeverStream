@@ -55,7 +55,7 @@ export class Channel {
     if (name) meta.name = name;
     this.library = new Library(chEnv, `library:${tag}`);
     this.playlist = new Playlist(this.library, this.dataDir, () => this.settings.settings.playback.order, () => this.settings.settings.playback.repeatGap);
-    this.library.onScanChange = () => this.playlist.refresh(this.streamer.now?.isStinger ? undefined : this.streamer.now?.item.id);
+    this.library.onScanChange = () => this.playlist.refresh(this.streamer.placeId);
     this.streamer = new Streamer(chEnv, this.library, this.playlist, () => this.settings.settings, `stream:${tag}`);
     this.analytics = new Analytics(this.dataDir);
     this.community = new Community(() => this.settings.settings, this.streamer, this.playlist, this.analytics, `community:${tag}`);
@@ -79,6 +79,7 @@ export class Channel {
         const now = this.streamer.now;
         if (!now) return;
         if (now.isLive) throw new Error("Clips of the live relay aren't supported yet");
+        if (now.item.source.type === "youtube") throw new Error("Clips of videos streamed from YouTube aren't supported yet");
         const { status, data } = await clipper.json("POST", `/channels/${meta.id}/marker`, {
           itemId: now.item.id, title: now.item.title, path: this.library.inputFor(now.item),
           t: Math.floor(this.streamer.positionSec), reason: `!clip from ${user}`,
@@ -149,6 +150,7 @@ export class Channel {
     this.onair.stop();
     this.vod.shutdown();
     this.sources.stop();
+    this.library.youtube.close();
     this.analytics.close();
     this.twitchLogin.close();
     this.community.close();

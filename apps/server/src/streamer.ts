@@ -5,7 +5,7 @@ import { Link, type LinkState } from "./link.js";
 import { run, type Library, type LibraryItem } from "./library.js";
 import { logger } from "./log.js";
 import type { Playlist } from "./playlist.js";
-
+import { YouTubeError, type Opened, type Profile } from "./youtube.js";
 
 const QUALITY: Record<Exclude<Settings["output"]["quality"], "copy">, { w: number; h: number; fps: number }> = {
   "720p30": { w: 1280, h: 720, fps: 30 },
@@ -17,6 +17,8 @@ const TICK_MS = 10_000;
 const SLEEP_GAP_MS = 60_000;
 /** A broadcast that was connected this long starts over with short waits after it fails. */
 const GOOD_MS = 30_000;
+/** A YouTube video that ends this much early was cut off, not finished. */
+const CUT_OFF_SEC = 20;
 
 /** One broadcast: a connection to each destination. */
 interface Session {
@@ -75,6 +77,14 @@ export class Streamer extends EventEmitter {
   private timer: NodeJS.Timeout | null = null;
   private retryDelayMs = 2000;
   private lastWasStinger = false;
+  /** A video that is about to play but isn't running yet. Opening one from YouTube takes a few seconds. */
+  private opening: { item: LibraryItem; seekSec: number } | null = null;
+  /** The YouTube video to go back to, while a saved one fills in because YouTube can't be reached. */
+  private waiting: { item: LibraryItem; seekSec: number } | null = null;
+  /** Why a saved video is filling in, for the dashboard. */
+  youtubeProblem: string | null = null;
+  /** Times in a row YouTube cut the current video off within seconds. */
+  private cutOffs = 0;
   private wantRunning = false;
   private restarting = false;
   /** Videos in a row that failed within seconds. Several in a row means the problem isn't the videos. */
@@ -100,6 +110,7 @@ export class Streamer extends EventEmitter {
 
   /** What to resume after a restart: the library video, never the live stand-in. */
   private resumePoint(): { item: LibraryItem; seekSec: number } | null {
+    if (this.opening) return this.opening;
     if (this.held) return this.held.resume;
     if (this.now?.isLive) return this.resumeAfterLive;
     if (!this.now || this.now.isStinger) return null;
@@ -110,6 +121,11 @@ export class Streamer extends EventEmitter {
   /** Whether the channel is relaying your live stream (or about to). */
   get isLive(): boolean {
     return !!this.live;
+  }
+
+  /** The library video the rotation is at: the one playing, or the one a saved video is filling in for. */
+  get placeId(): string | undefined {
+    return this.waiting?.item.id ?? (this.now?.isStinger ? undefined : this.now?.item.id);
   }
 
   get positionSec(): number {
@@ -150,7 +166,9 @@ export class Streamer extends EventEmitter {
 
   stop(): void {
     this.wantRunning = false;
-    const resume = this.resumePoint();
+    const resume = this.waiting ?? this.resumePoint();
+    this.opening = this.waiting = this.youtubeProblem = null;
+    this.cutOffs = 0;
     if (resume) this.playlist.savePosition(resume.item.id, resume.seekSec);
     this.live = null;
     this.resumeAfterLive = null;
@@ -220,6 +238,13 @@ export class Streamer extends EventEmitter {
       void this.restart("scheduled restart before the platform time limit");
       return;
     }
+    if (this.state === "on-air" && this.now && !this.now.isLive && !this.opening) {
+      // Looking a YouTube video up takes several seconds, so have the next one ready for the end or a skip.
+      const next = this.waiting?.item ?? this.playlist.peek();
+      if (next?.source.type === "youtube") this.library.youtube.prepare(next.source.id, this.youtubeProfile());
+    }
+    // A saved video that fills in for YouTube isn't the place to come back to.
+    if (this.opening || this.waiting) return;
     // While reconnecting, the video isn't moving, so the saved position mustn't either. A relayed live stream has none.
     if (this.state === "on-air" && this.now && !this.now.isStinger && !this.now.isLive) this.playlist.savePosition(this.now.item.id, this.positionSec);
   }
@@ -324,6 +349,11 @@ export class Streamer extends EventEmitter {
 
   private async playNext(): Promise<void> {
     if (!this.wantRunning) return;
+    const back = this.waiting;
+    if (back) {
+      this.waiting = null;
+      if (this.library.get(back.item.id)) return this.play(back.item, back.seekSec, false);
+    }
     const s = this.getSettings();
     const stinger = s.playback.stingerId ? this.library.get(s.playback.stingerId) : undefined;
     if (stinger && !this.lastWasStinger && this.now && !this.now.isStinger && stinger.enabled && !stinger.error) {
@@ -414,19 +444,22 @@ export class Streamer extends EventEmitter {
    * (unless sending files as they are), draw any overlays, and write MPEG-TS with timestamps that carry on
    * from the previous video.
    */
-  producerArgs(input: string, o: { audio: boolean; seek: number; offset: number; realtime: boolean; overlay: Overlay | null; live: boolean }): string[] {
+  producerArgs(input: string, o: { audio: boolean; /** A second input with the sound, when it's separate. */ sound?: string | null; seek: number; offset: number; realtime: boolean; overlay: Overlay | null; live: boolean }): string[] {
     const s = this.getSettings().output;
     const args = ["-hide_banner", "-loglevel", "error", "-nostdin"];
-    if (o.realtime) args.push("-re");
-    if (o.live) args.push("-fflags", "+genpts+discardcorrupt");
-    if (o.seek) args.push("-ss", String(o.seek));
-    args.push("-i", input);
+    for (const from of o.sound ? [input, o.sound] : [input]) {
+      if (o.realtime) args.push("-re");
+      if (o.live) args.push("-fflags", "+genpts+discardcorrupt");
+      if (o.seek) args.push("-ss", String(o.seek));
+      args.push("-i", from);
+    }
+    const sound = o.audio && !o.sound ? "0:a:0" : "1:a:0";
     if (!o.audio) args.push("-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo");
     const overlay = s.quality === "copy" ? null : o.overlay;
-    const firstImage = o.audio ? 1 : 2;
+    const firstImage = o.audio && !o.sound ? 1 : 2;
     for (const inp of overlay?.inputs ?? []) args.push(...inp);
     if (s.quality === "copy") {
-      args.push("-map", "0:v:0", "-map", o.audio ? "0:a:0" : "1:a:0");
+      args.push("-map", "0:v:0", "-map", sound);
       if (!o.audio) args.push("-shortest");
       args.push("-c:v", "copy", "-c:a", o.audio ? "copy" : "aac");
     } else {
@@ -439,7 +472,7 @@ export class Streamer extends EventEmitter {
       } else {
         args.push("-vf", scale, "-map", "0:v:0");
       }
-      args.push("-map", o.audio ? "0:a:0" : "1:a:0");
+      args.push("-map", sound);
       if (!o.audio || overlay) args.push("-shortest");
       args.push(
         "-c:v", "libx264", "-preset", s.preset, "-profile:v", "high",
@@ -464,19 +497,65 @@ export class Streamer extends EventEmitter {
     }
   }
 
+  private youtubeProfile(): Profile {
+    const q = this.getSettings().output.quality;
+    return { height: q === "copy" ? 1080 : QUALITY[q].h, copy: q === "copy" };
+  }
+
+  /** A YouTube video didn't open or keeps stopping. Skip it if it's the video; if it's YouTube, play something saved meanwhile. */
+  private async youtubeFailed(item: LibraryItem, seekSec: number, err: Error): Promise<void> {
+    const kind = err instanceof YouTubeError ? err.kind : "down";
+    this.log.warn(`Problem playing ${item.title}: ${err.message}`);
+    this.cutOffs = 0;
+    if (kind !== "down") {
+      if (kind === "gone") this.library.markError(item.id, err.message);
+      this.opening = null;
+      if (kind === "gone" || ++this.quickFails < 3) return this.playNext();
+    }
+    const saved = this.library.playable().filter((i) => i.source.type === "file" && i.id !== this.getSettings().playback.stingerId);
+    if (!saved.length) {
+      this.opening ??= { item, seekSec };
+      this.fail(err.message);
+      this.opening = null;
+      return;
+    }
+    this.waiting = { item, seekSec };
+    this.youtubeProblem = err.message;
+    await this.play(saved[Math.floor(Math.random() * saved.length)], 0, false);
+  }
+
   private async play(item: LibraryItem, seekSec: number, isStinger: boolean): Promise<void> {
     const session = this.session;
     if (!session) return;
-    const input = this.library.inputFor(item);
-    const audio = await this.hasAudio(input);
-    if (this.session !== session || this.live) return; // a restart happened while probing, or you went live
+    const opening = (this.opening = isStinger ? null : { item, seekSec });
+    let input = this.library.inputFor(item);
+    let audio = true;
+    let opened: Opened | null = null;
+    let problem: Error | null = null;
+    if (item.source.type === "youtube") {
+      try {
+        opened = await this.library.youtube.open(item.source.id, this.youtubeProfile());
+        input = opened.video;
+      } catch (err) {
+        problem = err as Error;
+      }
+    } else audio = await this.hasAudio(input);
+    if (this.session !== session || this.live) {
+      // A restart happened while opening, or you went live.
+      opened?.close();
+      if (this.opening === opening) this.opening = null;
+      return;
+    }
+    if (problem) return this.youtubeFailed(item, seekSec, problem);
+    if (opened) this.youtubeProblem = null;
     const offset = this.sessionStartedAt ? (Date.now() - this.sessionStartedAt) / 1000 + 0.5 : 0;
     const seek = seekSec > 5 && seekSec < item.durationSec - 5 ? Math.floor(seekSec) : 0;
-    const args = this.producerArgs(input, { audio, seek, offset, realtime: true, overlay: this.overlayArgs(item, isStinger, false), live: false });
+    const args = this.producerArgs(input, { audio, sound: opened?.audio, seek, offset, realtime: true, overlay: this.overlayArgs(item, isStinger, false), live: false });
 
     const producer = spawn(this.env.ffmpeg, args, { stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     this.producer = producer;
     this.now = { item, isStinger, startedAt: Date.now(), seekSec: seek };
+    this.opening = null;
     this.lastWasStinger = isStinger;
     this.held = null;
     this.feed(producer, session);
@@ -484,10 +563,23 @@ export class Streamer extends EventEmitter {
     producer.stderr!.on("data", (d: Buffer) => (stderr = (stderr + d).slice(-2000)));
     producer.on("error", (err) => this.log.error(`Could not start ffmpeg: ${err.message}`));
     producer.on("exit", (code) => {
+      opened?.close();
       if (this.expectedExit.has(producer)) return;
       if (this.producer !== producer) return;
       this.producer = null;
       const ranSec = (Date.now() - (this.now?.startedAt ?? Date.now())) / 1000;
+      if (opened) {
+        const at = this.positionSec;
+        if (at < item.durationSec - CUT_OFF_SEC) {
+          // YouTube stopped sending. Look the video up again, so an outage shows as one, and carry on from here.
+          if (item.source.type === "youtube") this.library.youtube.forget(item.source.id);
+          this.cutOffs = ranSec > GOOD_MS / 1000 ? 1 : this.cutOffs + 1;
+          if (this.cutOffs >= 3) void this.youtubeFailed(item, at, new YouTubeError("later", "The video keeps stopping"));
+          else void this.play(item, at, isStinger);
+          return;
+        }
+      }
+      this.cutOffs = 0;
       if (code !== 0) {
         const reason = stderr.trim().split("\n").pop() || `ffmpeg exit ${code}`;
         this.log.warn(`Problem playing ${item.title}: ${reason}`);
@@ -509,7 +601,7 @@ export class Streamer extends EventEmitter {
     });
 
     this.log.info(`${isStinger ? "Stinger" : "Now playing"}: ${item.title}${seek ? ` from ${Math.round(seek)}s` : ""}`);
-    if (!isStinger) this.playlist.savePosition(item.id, seek);
+    if (!isStinger && !this.waiting) this.playlist.savePosition(item.id, seek);
     this.announce();
   }
 }

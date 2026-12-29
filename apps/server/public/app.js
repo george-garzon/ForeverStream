@@ -232,8 +232,10 @@ function renderStatus() {
   $("#state-text").textContent = STATE_TEXT[status.state] || status.state;
   $("#restart-at").textContent = status.nextRestartAt ? `Next new broadcast ${new Date(status.nextRestartAt).toLocaleString()}` : "";
   const down = (status.destinations || []).filter((d) => d.problem);
-  $("#stream-problem").textContent = down.length ? `${down.map((d) => `${d.name} ${d.problem}`).join(". ")}. Trying again.` : "";
-  $("#stream-problem").hidden = !down.length;
+  const problems = down.length ? [`${down.map((d) => `${d.name} ${d.problem}`).join(". ")}. Trying again.`] : [];
+  if (status.youtubeProblem) problems.push(`${status.youtubeProblem}. ${status.state === "on-air" ? "Playing a saved video, then trying again." : "Trying again."}`);
+  $("#stream-problem").textContent = problems.join(" ");
+  $("#stream-problem").hidden = !problems.length;
   const now = status.nowPlaying;
   const pos = now ? now.positionSec + (Date.now() - statusFetchedAt) / 1000 : 0;
   $("#now-title").textContent = now ? now.title : "Nothing yet";
@@ -303,6 +305,7 @@ async function loadLibrary() {
 /** Where a video came from, for the filter: the folder it sits in, or a link. */
 function originOf(item) {
   if (item.source.type === "url") return "Link";
+  if (item.source.type === "youtube") return "YouTube";
   const file = item.source.path;
   const root = (library.downloadDirs || []).find((d) => file.startsWith(d) && /[\\/]/.test(file[d.length] || ""));
   const parts = (root ? file.slice(root.length + 1) : file).split(/[\\/]/);
@@ -431,7 +434,7 @@ function renderLibrary() {
             if (name) { await api(ch(`/api/library/${item.id}`), { method: "PATCH", body: { title: name } }); loadLibrary(); }
           } }, "Rename"),
           el("button", { class: "btn btn-sm btn-danger", onclick: async () => {
-            if (!confirm(`Remove "${item.title}" from the library? The file isn't deleted.`)) return;
+            if (!confirm(`Remove "${item.title}" from the library?${item.source.type === "file" ? " The file isn't deleted." : ""}`)) return;
             await api(ch(`/api/library/${item.id}`), { method: "DELETE" });
             loadLibrary();
           } }, "Remove"),
@@ -559,8 +562,16 @@ function renderSources() {
       );
     }
     if (src.kind === "rclone") fields.push(field("Remote and folder", () => src.remote, (v) => (src.remote = v), { placeholder: "gdrive:Streams" }, "Set the remote up first with rclone config. See the self-host guide."));
+    const canStream = src.kind === "playlist" || (src.kind === "platform" && src.platform === "youtube");
+    if (canStream) {
+      const how = el("select", {}, el("option", { value: "" }, "Download them"), el("option", { value: "stream" }, "Stream from YouTube"));
+      how.value = src.stream ? "stream" : "";
+      how.addEventListener("change", () => { src.stream = how.value === "stream"; renderSources(); });
+      fields.push(el("label", {}, "Videos ", how));
+    }
+    const streams = canStream && src.stream;
     fields.push(field("Check every (minutes)", () => src.everyMinutes, (v) => (src.everyMinutes = v), { type: "number", min: 15, max: 10080 }));
-    if (src.kind !== "rclone") fields.push(field(src.kind === "s3" ? "Most files per check" : "Keep the newest", () => src.maxItems, (v) => (src.maxItems = v), { type: "number", min: 1, max: 500 }));
+    if (src.kind !== "rclone") fields.push(field(src.kind === "s3" ? "Most files per check" : streams ? "Most videos to list" : "Keep the newest", () => src.maxItems, (v) => (src.maxItems = v), { type: "number", min: 1, max: streams ? 5000 : 500 }));
     const status = src.lastRunAt
       ? `${src.running ? "Checking now. " : ""}Last checked ${new Date(src.lastRunAt).toLocaleString()}: ${src.lastResult}`
       : src.running ? "Checking now." : src.lastResult || "Not checked yet.";
@@ -576,7 +587,8 @@ function renderSources() {
         ),
       ),
       el("div", { class: "fields" }, ...fields),
-      el("div", { class: `source-status${src.lastOk === false ? " bad" : ""}` }, status, src.folder ? ` Files go in ${src.folder}.` : ""),
+      streams ? el("p", { class: "muted small" }, "Nothing is saved. Videos leave the library when they leave the page, or when you remove this source or switch it to downloading. Keep a saved video in the library too, to play if YouTube can't be reached.") : "",
+      el("div", { class: `source-status${src.lastOk === false ? " bad" : ""}` }, status, src.folder && !streams ? ` Files go in ${src.folder}.` : ""),
     ));
   });
 }
@@ -584,7 +596,7 @@ $$("[data-add-source]").forEach((b) => b.addEventListener("click", () => {
   const kind = b.dataset.addSource;
   sourcesDraft.push({
     id: "", kind, enabled: true, name: kind === "platform" ? "My past broadcasts" : KIND_TEXT[kind], url: "", platform: "twitch", username: "",
-    remote: "", everyMinutes: 360, maxItems: 20, lastRunAt: null, lastOk: null, lastResult: "",
+    remote: "", everyMinutes: 360, maxItems: 20, stream: false, lastRunAt: null, lastOk: null, lastResult: "",
     s3: { endpoint: "", region: "auto", bucket: "", prefix: "", accessKeyId: "", secretAccessKey: "", pathStyle: true },
   });
   renderSources();
