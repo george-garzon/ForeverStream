@@ -102,6 +102,54 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
       </ol>
       <p>Chat commands: <code className="inline">!now</code>, <code className="inline">!next</code>, <code className="inline">!live</code>, <code className="inline">!vote</code> and, for moderators, <code className="inline">!skip</code>. Every reply is a template you can rewrite.</p>
 
+      <h2 id="vods">6. Record and upload your streams (optional)</h2>
+      <p>
+        The Uploads tab records your own live streams and turns each one into an MP4. It can send the MP4 to YouTube
+        (into a playlist, private or unlisted by default), to S3-compatible storage, and into the channel&apos;s 24/7
+        library. Everything is off until you turn it on, and the server never downloads anyone else&apos;s streams.
+      </p>
+      <h3>Record from OBS</h3>
+      <ol>
+        <li>On the Uploads tab, turn on <em>Record streams sent from OBS</em> and save. The tab shows an SRT address with a passphrase.</li>
+        <li>Open the UDP port (9000 by default) on your firewall. With Docker, the compose file already maps <code className="inline">9000:9000/udp</code>. Give each recording channel its own port and add a line for it.</li>
+        <li>In OBS, open Settings, Stream, pick <em>Custom</em>, paste the SRT address as the server and leave the key empty.</li>
+        <li>To keep streaming to Twitch or Kick, add them under <em>Relay while recording</em>. ForeverStream passes the stream on as it records, so you stream once.</li>
+      </ol>
+      <p>
+        Twitch and Kick don&apos;t offer a way for apps to download your past broadcasts, so recording at the source is
+        the reliable way. For older streams, download them yourself from the platform and drop the files in
+        {" "}<code className="inline">media/&lt;channel&gt;/inbox</code>. They&apos;re picked up once they stop growing.
+      </p>
+      <h3>Where FFmpeg comes in</h3>
+      <ul>
+        <li><strong>Recording:</strong> FFmpeg listens for OBS on SRT and writes the packets to a file as they arrive, with no re-encoding. The same process relays to Twitch or Kick.</li>
+        <li><strong>MP4:</strong> when you stop, FFmpeg copies the recording into an MP4 without re-encoding. With <em>Re-encode to 1080p30</em> on, it makes an H.264 and AAC file with steady keyframes, which plays smoothly in the 24/7 loop.</li>
+      </ul>
+      <h3>YouTube setup</h3>
+      <ol>
+        <li>In the Google Cloud console, create a project and turn on the <strong>YouTube Data API v3</strong>.</li>
+        <li>Set up the OAuth consent screen. While the app is in testing, add your own Google account as a test user.</li>
+        <li>Create an OAuth client ID of type <strong>Desktop app</strong> and copy the client ID and secret.</li>
+        <li>
+          On the server, run{" "}
+          <code className="inline">YT_CLIENT_ID=… YT_CLIENT_SECRET=… node dist/vod/youtube-auth.js</code> (in Docker:{" "}
+          <code className="inline">docker compose exec -e YT_CLIENT_ID=… -e YT_CLIENT_SECRET=… foreverstream node dist/vod/youtube-auth.js</code>).
+          Open the link it prints on the same machine, sign in with the YouTube account, and copy the refresh token it prints.
+        </li>
+        <li>On the Uploads tab, paste the client ID, secret and refresh token, add a playlist ID if you want one, and pick private or unlisted.</li>
+      </ol>
+      <p>
+        Things to know: Google allows 100 uploads a day per project by default. Refresh tokens for apps still in
+        testing stop working after 7 days, so run the helper again or publish the consent screen.
+      </p>
+      <h3>Cloud storage setup</h3>
+      <ol>
+        <li>Create a bucket with your provider (Amazon S3, Cloudflare R2, Backblaze B2, MinIO or another S3-compatible service).</li>
+        <li>Create an access key that can write to that bucket only.</li>
+        <li>On the Uploads tab, fill in the endpoint, region, bucket, folder prefix and keys. Turn on path-style addresses for MinIO and most self-hosted storage. R2 uses the region <code className="inline">auto</code>.</li>
+      </ol>
+      <p>Files are saved as <code className="inline">&lt;prefix&gt;&lt;channel&gt;/&lt;date&gt;-&lt;id&gt;.mp4</code>. Large files go up in 64 MB parts.</p>
+
       <h2>Settings reference</h2>
       <table>
         <thead><tr><th>Setting</th><th>What it does</th></tr></thead>

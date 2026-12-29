@@ -91,7 +91,8 @@ export async function uploadVideo(
       }
       if (res.status === 308) {
         const range = res.headers.get("range");
-        offset = range ? Number(range.split("-")[1]) + 1 : offset + len;
+        // No Range header means YouTube kept nothing yet, so start again from the beginning.
+        offset = range ? Number(range.split("-")[1]) + 1 : 0;
         attempts = 0;
         onProgress?.(offset / size);
         continue;

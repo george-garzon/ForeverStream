@@ -329,7 +329,7 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
   if (p === "/api/vods" && method === "GET") {
     const editor = (() => { try { need("editor"); return true; } catch { return false; } })();
     return send(res, 200, {
-      history: ch.vod.history,
+      history: ch.vod.publicHistory(),
       live: ch.vod.live,
       settings: editor ? ch.vod.redacted() : null,
       obsUrl: editor ? ch.vod.obsUrl(String(req.headers.host ?? "your-server").replace(/:\d+$/, "")) : null,

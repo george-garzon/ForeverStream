@@ -18,7 +18,8 @@ const hmac = (key: Buffer | string, data: string) => createHmac("sha256", key).u
 
 /** RFC 3986 encoding, as SigV4 wants. */
 function enc(s: string, keepSlash = false): string {
-  return encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()).replace(keepSlash ? /%2F/g : /$^/, "/");
+  const out = encodeURIComponent(s).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  return keepSlash ? out.replace(/%2F/g, "/") : out;
 }
 
 export function objectUrl(cfg: S3Config, key: string): URL {

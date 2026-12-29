@@ -78,6 +78,13 @@ export interface VodRecord {
   steps: Record<"mp4" | "library" | "youtube" | "storage", { status: StepStatus; detail: string; url?: string }>;
 }
 
+let srtCheck: Promise<boolean> | null = null;
+/** Whether ffmpeg can listen for SRT. Checked once. */
+function hasSrt(ffmpeg: string): Promise<boolean> {
+  srtCheck ??= run(ffmpeg, ["-hide_banner", "-protocols"], 15_000).then((r) => /^\s*srt\s*$/m.test(r.stdout)).catch(() => false);
+  return srtCheck;
+}
+
 const VIDEO_EXT = new Set([".mp4", ".mkv", ".mov", ".flv", ".ts", ".m4v", ".webm"]);
 const slugTitle = (s: string) => s.replace(/[\\/:*?"<>|]+/g, "").replace(/\s+/g, " ").trim().slice(0, 120) || "Stream";
 
@@ -98,6 +105,7 @@ export class VodManager {
   private busy = false;
   private inboxTimer: NodeJS.Timeout | null = null;
   private inboxSeen = new Map<string, number>();
+  private lastWarning = "";
 
   constructor(
     private env: Env,
@@ -199,6 +207,19 @@ export class VodManager {
     return s;
   }
 
+  /** ffmpeg prints input and output URLs in its errors; keep the passphrase and stream keys out of the log. */
+  redact(text: string): string {
+    let out = text;
+    const secrets = [this.settings.ingest.passphrase, encodeURIComponent(this.settings.ingest.passphrase), ...this.settings.relay.map((d) => d.key)];
+    for (const v of secrets) if (v && v.length >= 4) out = out.split(v).join("****");
+    return out.replace(/passphrase=[^&\s]+/g, "passphrase=****");
+  }
+
+  /** History without file paths on the server. */
+  publicHistory(): Array<Omit<VodRecord, "file"> & { file: string | null }> {
+    return this.history.map((r) => ({ ...r, file: r.file ? path.basename(r.file) : null }));
+  }
+
   /** The address to put in OBS. The host is whatever address OBS uses to reach this server. */
   obsUrl(host: string): string {
     const i = this.settings.ingest;
@@ -262,6 +283,11 @@ export class VodManager {
    */
   private async listen(): Promise<void> {
     if (this.stopped || this.listener) return;
+    if (!(await hasSrt(this.env.ffmpeg))) {
+      this.log.error("This FFmpeg was built without SRT, so recording from OBS can't start. Install an FFmpeg with libsrt.");
+      this.stopped = true;
+      return;
+    }
     await mkdir(this.recDir, { recursive: true });
     const s = this.settings;
     const id = `${new Date().toISOString().replace(/[:.]/g, "-")}`;
@@ -287,7 +313,7 @@ export class VodManager {
         if (this.live) this.live.bytes = st.size;
       } catch { /* nothing written yet */ }
     }, 3000);
-    child.stderr!.on("data", (d: Buffer) => (lastErr = d.toString().trim().split("\n").pop() ?? lastErr));
+    child.stderr!.on("data", (d: Buffer) => (lastErr = this.redact(d.toString().trim().split("\n").pop() ?? lastErr)));
     child.on("error", (err) => this.log.error(`Could not start ffmpeg: ${err.message}`));
     child.on("exit", async () => {
       clearInterval(sizeTimer);
@@ -304,7 +330,9 @@ export class VodManager {
         void this.processNext();
       } else {
         await unlink(file).catch(() => undefined);
-        if (lastErr && !this.stopped) this.log.warn(`Listener stopped: ${lastErr}`);
+        // The listener comes back every few seconds, so only log a problem when it changes.
+        if (lastErr && !this.stopped && lastErr !== this.lastWarning) this.log.warn(`Listener stopped: ${lastErr}`);
+        this.lastWarning = lastErr;
       }
       this.live = null;
       if (!this.stopped) setTimeout(() => void this.listen(), rec ? 500 : 3000);
