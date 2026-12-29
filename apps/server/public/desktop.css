@@ -1,4 +1,4 @@
-/* The desktop app's look. Everything here is scoped to html.desktop, which only desktop.js sets.
+/* The dashboard's look, in the desktop app and in browsers (html.browser). Everything is scoped to html.desktop, which theme.js sets.
    Values come from taste/cap/index.html on main; the rail, sidebar and dock are ours. Type is the system font, as in other apps. */
 html.desktop {
   color-scheme: light dark;
@@ -186,3 +186,37 @@ html.desktop {
 
 .desktop .soon { padding: 1px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 500; white-space: nowrap; }
 .desktop #vod-form [hidden] { display: none; }
+
+/* ---------- In a browser ---------- */
+.theme-light.desktop { color-scheme: light; }
+.theme-dark.desktop { color-scheme: dark; }
+.theme-light .stage { background: radial-gradient(46% 70% at 86% 0%, #f0e2cd 0%, rgba(233, 217, 200, .6) 40%, transparent 100%), linear-gradient(180deg, #9db6df 0%, #bcd0ef 38%, #dbe5f3 72%, #edf1f6 100%); }
+.theme-dark .stage { background: linear-gradient(180deg, #17153a 0%, #2d2566 45%, #8a5a8c 78%, #f2a36b 100%); }
+.browser body { cursor: auto; user-select: auto; }
+.browser :is(button, select, label, summary) { cursor: pointer; }
+.browser .rail { padding-top: 16px; }
+.browser .login { height: 100%; min-height: 0; overflow-y: auto; }
+.who { flex: none; display: flex; align-items: center; gap: 6px; margin-top: 6px; padding-left: 10px; }
+.who #whoami { flex: 1; min-width: 0; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who .btn { height: 28px; padding: 0 8px; font-size: 12px; }
+.menu-btn, .shade { display: none; }
+.browser :is(.wrap, .wrap section, .wrap section > .stack) { grid-template-columns: minmax(0, 1fr); } /* wide tables scroll in their card */
+@media (max-width: 760px) {
+  .browser #app { grid-template-columns: minmax(0, 1fr); }
+  .browser .sheet { margin: 0; border-radius: 0; box-shadow: none; }
+  .browser .bar { padding: 0 12px; gap: 8px; }
+  .browser .wrap { padding: 14px 14px 24px; }
+  .browser .card { padding: 16px; }
+  .browser .now { padding: 10px 10px 18px; }
+  .browser :is(input, select):not([type="checkbox"]) { font-size: 16px; } /* smaller text makes iPhones zoom in */
+  .menu-btn { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 10px; background: none; color: var(--ink); }
+  .menu-btn:hover { background: var(--hover); }
+  .browser :is(.rail, .sidebar) { position: fixed; z-index: 30; top: 0; bottom: 0; background: var(--chrome); visibility: hidden; transform: translateX(-300px); transition: transform 200ms var(--ease), visibility 200ms; }
+  .browser .rail { left: 0; width: 76px; }
+  .browser .sidebar { left: 76px; width: 224px; }
+  .browser .menu-open :is(.rail, .sidebar) { visibility: visible; transform: none; transition: transform 200ms var(--ease); } /* visible at once, so it can take focus */
+  .menu-open .shade { display: block; position: fixed; inset: 0; z-index: 20; background: rgba(8, 10, 14, .5); }
+  .browser .tabs button { height: 42px; }
+  .browser .dock { margin: 0; border-radius: 0; padding: 9px 14px max(9px, env(safe-area-inset-bottom)); box-shadow: 0 -1px 0 var(--line); background: var(--surface); }
+  .browser .dock-btn { width: 40px; height: 40px; }
+}

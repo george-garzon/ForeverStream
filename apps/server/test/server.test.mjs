@@ -365,7 +365,10 @@ test("every route checks roles, cookie requests need the header, and status leak
     // Folders elsewhere on the machine are for the desktop app only.
     assert.equal((await srv.call("POST", `/api/channels/${ch}/library/folders`, { ...T, body: { path: srv.root } })).status, 404);
     assert.equal((await srv.call("PUT", `/api/channels/${ch}/library/downloads`, { ...T, body: { path: srv.root } })).status, 404);
-    assert.equal((await srv.call("GET", `/api/channels/${ch}/library/aaaaaaaaaaaa/thumb`, T)).status, 404);
+    // Pictures need a sign-in of any role, by cookie or token.
+    const thumb = `/api/channels/${ch}/library/aaaaaaaaaaaa/thumb`;
+    assert.equal((await srv.call("GET", thumb)).status, 401);
+    for (const who of [T, V, E]) assert.equal((await srv.call("GET", thumb, who)).status, 404);
     // A file path as a destination is refused.
     assert.equal((await srv.call("PUT", `/api/channels/${ch}/settings`, { ...E, body: { destinations: [{ url: "file:///tmp/x.flv" }] } })).status, 400);
   } finally {

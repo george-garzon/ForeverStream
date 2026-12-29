@@ -617,7 +617,7 @@ export class Library {
     return job;
   }
 
-  /** A still from the video for the desktop app's library grid, made once and kept. Null when there isn't one. */
+  /** A still from the video for the library grid, made once and kept. Null when there isn't one. */
   thumb(id: string): Promise<string | null> {
     // One at a time: a big library must not take the CPU from the stream.
     const result = this.lastThumb.then(() => this.makeThumb(id));
