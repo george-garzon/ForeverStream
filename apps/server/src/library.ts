@@ -6,6 +6,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import type { Env } from "./config.js";
 import { logger } from "./log.js";
+import { listUrl, watchUrl, YouTube, youtubeId, type Listed } from "./youtube.js";
 
 
 const VIDEO_EXT = new Set([".mp4", ".mkv", ".mov", ".flv", ".webm", ".ts", ".m4v", ".avi"]);
@@ -40,7 +41,9 @@ export interface LibraryItem {
   id: string;
   title: string;
   /** File paths are relative to the media folder, or absolute for videos in an added folder. */
-  source: { type: "file"; path: string } | { type: "url"; url: string };
+  source: { type: "file"; path: string } | { type: "url"; url: string } | { type: "youtube"; id: string; url: string };
+  /** The automatic source that lists this video, for videos streamed from YouTube. */
+  listedBy?: string;
   /** Size when it was last probed. Missing on entries from older versions and links. */
   sizeBytes?: number;
   durationSec: number;
@@ -166,6 +169,8 @@ export class Library {
   private pendingScans = 0;
   private lastThumb: Promise<unknown> = Promise.resolve();
   private noThumb = new Set<string>();
+  /** Plays videos from YouTube without saving them. */
+  readonly youtube: YouTube;
   private file: string;
   private foldersFile: string;
 
@@ -173,6 +178,7 @@ export class Library {
 
   constructor(private env: Env, scope = "library") {
     this.log = logger(scope);
+    this.youtube = new YouTube(env);
     this.file = path.join(env.dataDir, "library.json");
     if (existsSync(this.file)) {
       try {
@@ -468,8 +474,11 @@ export class Library {
   async addUrl(url: string, title?: string): Promise<LibraryItem> {
     const parsed = new URL(url);
     if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("Only http and https links are supported");
+    const video = youtubeId(url);
+    if (video) return this.addYouTube(video, title);
+    if (listUrl(url)) throw new Error("That's a link to a playlist or channel. Add it under Automatic sources to stream all of it.");
     if (isVideoPage(parsed)) {
-      throw new Error("YouTube and Twitch links are web pages, so they can't be streamed directly. Choose \"Download (YouTube, Twitch VOD)\" instead.");
+      throw new Error("This link is a web page, so it can't be streamed directly. Choose \"Download (YouTube, Twitch VOD)\" instead.");
     }
     const id = idFor("url:" + url);
     const existing = this.get(id);
@@ -490,6 +499,61 @@ export class Library {
     this.items.push(item);
     this.save();
     return item;
+  }
+
+  private async addYouTube(video: string, title?: string): Promise<LibraryItem> {
+    const id = idFor("youtube:" + video);
+    if (this.get(id)) return this.get(id)!;
+    const v = await this.youtube.details(video, { height: 1080, copy: false });
+    if (v.durationSec <= 0) throw new Error("Live or unknown-length streams can't be scheduled");
+    const item = this.get(id) ?? this.youtubeItem({ ...v, title: title || v.title });
+    if (!this.items.includes(item)) this.items.push(item);
+    if (this.removed[id]) {
+      delete this.removed[id];
+      this.saveFolders();
+    }
+    this.save();
+    return item;
+  }
+
+  private youtubeItem(v: Listed, listedBy?: string): LibraryItem {
+    return {
+      id: idFor("youtube:" + v.id), title: v.title, source: { type: "youtube", id: v.id, url: watchUrl(v.id) }, ...(listedBy ? { listedBy } : {}),
+      durationSec: v.durationSec, addedAt: new Date().toISOString(), originalDate: v.date, enabled: true, plays: 0, lastPlayedAt: null, error: null,
+    };
+  }
+
+  /** Match a streaming source's videos to what YouTube lists now. Videos added by hand, or by another source, stay as they are. */
+  syncListed(sourceId: string, videos: Listed[]): { added: number; removed: number } {
+    const have = new Map(this.items.map((i) => [i.id, i]));
+    const listed = new Set<string>();
+    let added = 0;
+    for (const v of videos) {
+      const id = idFor("youtube:" + v.id);
+      if (listed.has(id)) continue;
+      listed.add(id);
+      const item = have.get(id);
+      if (item) item.error = null; // it's on the page, so give it another try
+      else if (!this.removed[id]) {
+        this.items.push(this.youtubeItem(v, sourceId));
+        added++;
+      }
+    }
+    const before = this.items.length;
+    this.items = this.items.filter((i) => i.listedBy !== sourceId || listed.has(i.id));
+    const removed = before - this.items.length;
+    this.save();
+    if (added || removed) this.onScanChange?.();
+    return { added, removed };
+  }
+
+  /** Forget streamed videos whose source isn't in the list any more. */
+  dropListed(keep: string[]): void {
+    const before = this.items.length;
+    this.items = this.items.filter((i) => !i.listedBy || keep.includes(i.listedBy));
+    if (this.items.length === before) return;
+    this.save();
+    this.onScanChange?.();
   }
 
   /**
@@ -563,7 +627,7 @@ export class Library {
 
   private async makeThumb(id: string): Promise<string | null> {
     const item = this.get(id);
-    if (!item || item.source.type !== "file" || item.error) return null;
+    if (!item || item.source.type === "url" || item.error) return null;
     const dir = path.join(this.env.dataDir, "thumbs");
     const name = `${id}-${item.sizeBytes ?? 0}.jpg`;
     const file = path.join(dir, name);
@@ -571,6 +635,13 @@ export class Library {
     if (this.noThumb.has(name)) return null;
     mkdirSync(dir, { recursive: true });
     const tmp = path.join(dir, `${id}.tmp.jpg`);
+    if (item.source.type === "youtube") {
+      const picture = await this.youtube.thumbnail(item.source.id);
+      if (!picture) return null; // asked again next time, since it may only be the connection
+      writeFileSync(tmp, picture);
+      renameSync(tmp, file);
+      return file;
+    }
     const res = await run(this.env.ffmpeg, [
       "-v", "error", "-y",
       // Past the "starting soon" screen most streams open with.
@@ -625,7 +696,7 @@ export class Library {
   remove(id: string): boolean {
     const before = this.items.length;
     const item = this.get(id);
-    if (item?.source.type === "file") {
+    if (item?.source.type === "file" || item?.listedBy) {
       this.removed[id] = this.inputFor(item);
       this.saveFolders();
     }

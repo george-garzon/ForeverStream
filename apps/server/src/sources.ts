@@ -5,7 +5,9 @@ import path from "node:path";
 import { MASK } from "./config.js";
 import type { Library } from "./library.js";
 import { logger } from "./log.js";
+import { killTree } from "./proc.js";
 import * as s3 from "./vod/s3.js";
+import { listUrl } from "./youtube.js";
 
 /**
  * Automatic sources: footage that arrives in a channel's library on its own.
@@ -15,6 +17,7 @@ import * as s3 from "./vod/s3.js";
  *   rclone:   a folder on any rclone remote, such as Google Drive or Dropbox
  * Files land in sync/<source>/ in the channel's download folder (its media folder unless changed) and are scanned into the library.
  * Nothing is ever deleted locally when it disappears from the source.
+ * YouTube sources can also stream: their videos are listed in the library and play straight from YouTube, with no files.
  */
 export type SourceKind = "playlist" | "platform" | "s3" | "rclone";
 export type Platform = "twitch" | "youtube" | "kick";
@@ -37,6 +40,8 @@ export interface Source {
   everyMinutes: number;
   /** Newest videos to keep in step with (playlist and platform), or most files per run (s3). */
   maxItems: number;
+  /** playlist and platform: list the videos and play them from YouTube instead of downloading them. */
+  stream: boolean;
   lastRunAt: string | null;
   lastOk: boolean | null;
   lastResult: string;
@@ -80,21 +85,6 @@ export function localPathForKey(key: string, prefix: string): string | null {
   const parts = rel.split("/").filter(Boolean);
   if (!parts.length || parts.some((p) => p === "." || p === "..")) return null;
   return parts.map(safeName).join(path.sep);
-}
-
-/**
- * Stops a tool and everything it started. The yt-dlp app is a launcher around a second process, and that
- * one runs ffmpeg, so stopping only the process we spawned can leave a download running on its own.
- */
-function killTree(child: ChildProcess, signal: NodeJS.Signals): void {
-  if (!child.pid) return;
-  if (process.platform === "win32") {
-    spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true }).on("error", () => child.kill());
-    return;
-  }
-  try {
-    process.kill(-child.pid, signal);
-  } catch { /* already gone */ }
 }
 
 export class SourceSync {
@@ -162,12 +152,15 @@ export class SourceSync {
     for (const s of next) this.check(s);
     this.sources = next;
     this.save();
+    // Streamed videos belong to their source: they go when it's removed or switched to downloading.
+    this.library.dropListed(next.filter((s) => s.stream).map((s) => s.id));
     return this.sources;
   }
 
   private clean(raw: any, prev: Source | undefined): Source {
     const kind: SourceKind = ["playlist", "platform", "s3", "rclone"].includes(raw?.kind) ? raw.kind : "playlist";
     const platform: Platform = ["twitch", "youtube", "kick"].includes(raw?.platform) ? raw.platform : "twitch";
+    const stream = raw?.stream === true && (kind === "playlist" || (kind === "platform" && platform === "youtube"));
     const rs = raw?.s3 ?? {};
     const secret = str(rs.secretAccessKey);
     return {
@@ -185,7 +178,8 @@ export class SourceSync {
       },
       remote: str(raw?.remote, 500),
       everyMinutes: num(raw?.everyMinutes, 360, 15, 10_080),
-      maxItems: num(raw?.maxItems, 20, 1, 500),
+      maxItems: num(raw?.maxItems, 20, 1, stream ? 5000 : 500),
+      stream,
       lastRunAt: prev?.lastRunAt ?? (typeof raw?.lastRunAt === "string" ? raw.lastRunAt : null),
       lastOk: prev?.lastOk ?? (typeof raw?.lastOk === "boolean" ? raw.lastOk : null),
       lastResult: prev?.lastResult ?? str(raw?.lastResult, 300),
@@ -202,6 +196,7 @@ export class SourceSync {
         throw new Error(`${s.name}: paste a full playlist or channel link`);
       }
       if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error(`${s.name}: only http and https links work`);
+      if (s.stream && !listUrl(s.url)) throw new Error(`${s.name}: only YouTube playlists and channels can be streamed without downloading`);
     }
     if (s.kind === "platform") platformUrl(s.platform, s.username);
     if (s.kind === "rclone" && !/^[A-Za-z0-9_.-]+:/.test(s.remote)) throw new Error(`${s.name}: use remote:path, for example gdrive:Streams`);
@@ -247,7 +242,7 @@ export class SourceSync {
         const id = this.queue.shift()!;
         const src = this.sources.find((s) => s.id === id);
         if (!src) continue;
-        const problem = await this.library.downloadProblem();
+        const problem = src.stream ? null : await this.library.downloadProblem();
         if (this.stopped) break;
         if (problem) {
           // Not counted as a check, so it runs within a minute of the drive coming back.
@@ -285,7 +280,19 @@ export class SourceSync {
     }
   }
 
+  /** Bring the library in step with a YouTube playlist or channel page. Nothing is downloaded. */
+  private async listSource(src: Source): Promise<string> {
+    const url = listUrl(src.kind === "platform" ? platformUrl(src.platform, src.username) : src.url)!;
+    const videos = await this.library.youtube.list(url, src.maxItems);
+    // The source may have been removed or switched to downloading while YouTube answered.
+    if (!this.sources.some((s) => s.id === src.id && s.stream)) return "Changed while checking";
+    if (!videos.length) throw new Error("No videos found. A playlist has to be public or unlisted.");
+    const { added, removed } = this.library.syncListed(src.id, videos);
+    return `Streaming ${videos.length} ${videos.length === 1 ? "video" : "videos"} from YouTube (${added} added, ${removed} removed)`;
+  }
+
   private async runSource(src: Source): Promise<string> {
+    if (src.stream) return this.listSource(src);
     const dir = path.join(this.library.downloadDir, "sync", folderFor(src));
     mkdirSync(dir, { recursive: true });
     let fetched: number;

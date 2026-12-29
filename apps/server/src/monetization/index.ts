@@ -97,7 +97,7 @@ export function monetizationFor(ch: Channel): MonetizationStore {
 
 export function librarySummary(ch: Channel): LibrarySummary {
   const enabled = ch.library.items.filter((i) => i.enabled && !i.error);
-  const fromLinks = enabled.filter((i) => i.source.type === "url" || ch.library.placeOf(i).startsWith("imports/")).length;
+  const fromLinks = enabled.filter((i) => i.source.type !== "file" || ch.library.placeOf(i).startsWith("imports/")).length;
   return { enabled: enabled.length, fromLinks, totalHours: enabled.reduce((a, i) => a + i.durationSec, 0) / 3600 };
 }
 

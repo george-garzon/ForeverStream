@@ -152,7 +152,7 @@
             <input type="url" id="add-url" placeholder="https://… a past broadcast or a direct video link" required />
             <select id="add-mode" aria-label="How to add">
               <option value="import">Download (YouTube, Twitch VOD)</option>
-              <option value="url">Stream from the link</option>
+              <option value="url">Stream without saving (YouTube, direct link)</option>
             </select>
             <button class="btn btn-primary" type="submit">Add</button>
           </form>
@@ -200,7 +200,7 @@
           <div class="row between wrap-row">
             <div>
               <h2>Automatic sources</h2>
-              <p class="muted small">New videos from these arrive in the library on their own. Files go in this channel's <code>sync</code> folder and are never deleted when they disappear from the source. Only add channels, playlists and folders that are yours.</p>
+              <p class="muted small">New videos from these arrive in the library on their own. YouTube playlists and channels can stream without saving anything. Downloaded files go in this channel's <code>sync</code> folder and are never deleted when they disappear from the source. Only add channels, playlists and folders that are yours.</p>
             </div>
           </div>
           <div id="source-list" class="stack"></div>

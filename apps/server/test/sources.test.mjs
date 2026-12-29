@@ -43,10 +43,13 @@ test("object keys can't escape the source folder", () => {
   assert.equal(folderFor({ name: "My Past Broadcasts!", id: "x" }), "my-past-broadcasts");
 });
 
-test("YouTube and Twitch pages can't be streamed directly, direct links can", async () => {
+test("web pages and whole playlists can't be added as one video, direct links can", async () => {
   const { library } = setup();
-  for (const url of ["https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", "https://m.youtube.com/watch?v=abc", "https://www.twitch.tv/videos/1"]) {
+  for (const url of ["https://www.youtube.com/watch?v=abc", "https://youtu.be/abc", "https://www.twitch.tv/videos/1"]) {
     await assert.rejects(library.addUrl(url), /Choose "Download/);
+  }
+  for (const url of ["https://www.youtube.com/playlist?list=PL1", "https://www.youtube.com/@someone"]) {
+    await assert.rejects(library.addUrl(url), /Automatic sources/);
   }
   assert.equal(library.items.length, 0);
   for (const url of ["https://example.com/a.mp4", "https://notyoutube.com/a.mp4"]) {

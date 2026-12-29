@@ -91,7 +91,7 @@ ADMIN_TOKEN=your-long-token MEDIA_DIR=/path/to/videos npm start -w @foreverstrea
       <p>Under <em>Automatic sources</em> on the Library tab, a channel can pull in new videos on its own. Each source checks on a timer you set (every 15 minutes at the most) and files land in <code className="inline">media/&lt;channel&gt;/sync/&lt;source&gt;</code>. Nothing is deleted here when it disappears from the source.</p>
       <ul>
         <li><strong>My past broadcasts:</strong> pick Twitch or YouTube and type your channel name. ForeverStream reads that channel&apos;s past broadcasts page with yt-dlp and downloads the newest ones it doesn&apos;t have yet. Kick isn&apos;t supported: it has no past broadcasts page that tools can read, so import Kick VODs one link at a time.</li>
-        <li><strong>Playlist or channel link:</strong> any YouTube playlist or channel page that yt-dlp can list.</li>
+        <li><strong>Playlist or channel link:</strong> any YouTube playlist or channel page that yt-dlp can list. It can also <a href="/docs/library#stream-youtube">stream them without downloading</a>.</li>
         <li><strong>S3 folder:</strong> an S3-compatible bucket and folder (Amazon S3, Cloudflare R2, Backblaze B2, MinIO). Use an access key that can only read that bucket.</li>
         <li><strong>Google Drive, Dropbox and more:</strong> through rclone, which the Docker image includes. Run <code className="inline">docker compose exec foreverstream rclone config --config /data/rclone.conf</code> once to add a remote, then enter it as <code className="inline">remote:folder</code>, for example <code className="inline">gdrive:Streams</code>.</li>
       </ul>
