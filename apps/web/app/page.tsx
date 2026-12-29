@@ -19,6 +19,11 @@ import {
   IconShuffle,
   IconSpark,
   IconVote,
+  IconHome,
+  IconMoon,
+  IconPlay,
+  IconNext,
+  IconUser,
 } from "./components/Icons";
 import { LogoMark } from "./components/Logo";
 import { ClipPlayer } from "./components/ClipPlayer";
@@ -28,6 +33,7 @@ import { MockFrame } from "./components/Device";
 import { LoopVideo } from "./components/LoopVideo";
 import { ShortPlayer } from "./components/ShortPlayer";
 import { SectionLabel } from "./components/SectionLabel";
+import { Shot } from "./components/Shot";
 import { Sky } from "./components/Sky";
 import { TwitchChat } from "./components/TwitchChat";
 import { alertsChat, heroChat } from "./chat-lines";
@@ -53,6 +59,18 @@ const chatFeatures = [
   { icon: <IconChat />, title: "Chat commands.", body: "Viewers type !now, !next or !live and the bot answers with what is playing and where you are." },
   { icon: <IconVote />, title: "Chat picks what is next.", body: "Open a vote and let viewers choose the next rerun from three options." },
   { icon: <IconSpark />, title: "Your own wording.", body: "Every bot message is a template you write, with fields for the title, time left and your link." },
+];
+
+const desktopFeatures = [
+  { icon: <IconLibrary />, title: "Your archive, as pictures.", body: "Add a folder and every video shows up with a thumbnail, its length and how often it has aired." },
+  { icon: <IconBroadcast />, title: "Streams from your computer.", body: "No Docker and no server to rent. The channel stays on air while the app is open and the computer is awake." },
+  { icon: <IconMoon />, title: "Light or dark.", body: "Pick a look, or let it follow your computer." },
+];
+
+const phoneFeatures = [
+  { icon: <IconPlay />, title: "Start, skip or stop.", body: "The controls stay at the bottom of the screen on every page." },
+  { icon: <IconNext />, title: "Choose what plays next.", body: "Search your videos, line one up, or take one out of the rotation." },
+  { icon: <IconVote />, title: "See how it is doing.", body: "Time on air, viewers and chat activity, from the last day to the last three months." },
 ];
 
 const stayOnAir = [
@@ -241,6 +259,50 @@ export default function Home() {
               <h3>Several accounts, three roles.</h3>
               <p>Owners manage the team, editors run the library and the stream, and viewers can look without changing anything.</p>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ---------- Desktop app ---------- */}
+      <section className="section tone-blue" id="desktop">
+        <div className="container">
+          <div className="section-head">
+            <SectionLabel icon={<IconHome />} tag="Coming soon">Desktop app</SectionLabel>
+            <h2 className="h-section">Your whole channel, <em>in one window.</em></h2>
+            <p className="lede">
+              ForeverStream for Mac and Windows runs the channel <span className="hl">right on your own computer</span>.
+              It isn&apos;t available to download yet.
+            </p>
+          </div>
+          <div className="stage app-stage">
+            <Shot name="app-library" width={2440} height={1580} alt="The ForeverStream app's library: six past streams with thumbnails, lengths and Play next buttons, beside a list of channels." />
+          </div>
+          <ul className="feature-list">
+            {desktopFeatures.map((f) => (
+              <li key={f.title}>
+                <span className="f-icon">{f.icon}</span>
+                <h3>{f.title}</h3>
+                <p>{f.body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      {/* ---------- Live viewer counts ---------- */}
+      <section className="section tone-rose" id="viewers">
+        <div className="container split">
+          <div className="section-head">
+            <SectionLabel>Live at a glance</SectionLabel>
+            <h2 className="h-section">Know who is watching <em>right now.</em></h2>
+            <p className="lede">
+              In the desktop app, every channel that is live on Twitch wears{" "}
+              <span className="hl">a red bubble with its viewer count</span>. What is playing, what is next and whether
+              your main channel is live sit right beside it.
+            </p>
+          </div>
+          <div className="stage live-stage">
+            <Shot name="app-live" width={1640} height={1140} alt="The app's overview with sample channels: Night Owl Reruns is on air with 1.3K viewers and Speedrun Archive with 37." />
           </div>
         </div>
       </section>
@@ -460,6 +522,45 @@ export default function Home() {
               </ul>
             </div>
             <div className="stage sales-stage"><SalesForm /></div>
+          </div>
+        </section>
+      )}
+
+      {/* ---------- Control from anywhere (hosted) ---------- */}
+      {HOSTED && (
+        <section className="section tone-sky" id="anywhere">
+          <div className="container split flip">
+            <div className="stage phone-stage">
+              <div className="clip-phone">
+                <MockFrame device="iPhone 18 Pro" color="silver">
+                  <div className="phone-screen"><Shot name="phone-overview" width={786} height={1596} alt="The hosted dashboard on a phone: the channel is on air, with Skip and Stop buttons." /></div>
+                </MockFrame>
+              </div>
+              <div className="clip-phone">
+                <MockFrame device="iPhone 18 Pro" color="silver">
+                  <div className="phone-screen"><Shot name="phone-videos" width={786} height={1596} alt="The video list on a phone, with a switch and a Play next button for each video." /></div>
+                </MockFrame>
+              </div>
+            </div>
+            <div className="section-head">
+              <SectionLabel icon={<IconUser />}>Hosted dashboard</SectionLabel>
+              <h2 className="h-section">Run it from <em>any phone.</em></h2>
+              <p className="lede">
+                When we host your channel, you <span className="hl">log in on this website</span> from any phone or
+                computer. There is nothing to install.
+              </p>
+              <ul className="feature-rows">
+                {phoneFeatures.map((f) => (
+                  <li key={f.title}>
+                    <span className="f-icon">{f.icon}</span>
+                    <div>
+                      <h3>{f.title}</h3>
+                      <p>{f.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </section>
       )}

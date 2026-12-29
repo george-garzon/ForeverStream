@@ -140,9 +140,11 @@ html.desktop {
 .desktop #library-rows td:nth-child(2) { position: absolute; left: 16px; top: 16px; display: grid; padding: 5px; border-radius: 8px; background: rgba(16, 18, 23, .7); }
 .desktop #library-rows td:nth-child(3) { grid-column: 1 / -1; margin: 10px 6px 0; font-weight: 500; line-height: 19px; overflow-wrap: anywhere; }
 .desktop #library-rows td:nth-child(4) { position: absolute; right: 16px; top: 16px; padding: 2px 7px; border-radius: 7px; background: rgba(16, 18, 23, .78); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
-.desktop #library-rows td:is(:nth-child(5), :nth-child(6)) { margin: 2px 0 0 6px; font-size: 12px; color: var(--ink-2); }
-.desktop #library-rows td:nth-child(6)::before { content: "·  Played "; }
-.desktop #library-rows td:nth-child(6)::after { content: "×"; }
+.desktop #library-rows td:is(:nth-child(5), :nth-child(7)) { margin: 2px 0 0 6px; font-size: 12px; color: var(--ink-2); }
+/* Where it came from: the filter above covers it. */
+.desktop #library-rows td:nth-child(6) { display: none; }
+.desktop #library-rows td:nth-child(7)::before { content: "·  Played "; }
+.desktop #library-rows td:nth-child(7)::after { content: "×"; }
 .desktop #library-rows td.actions { grid-column: 1 / -1; display: flex; gap: 4px; margin: 8px 0 0; }
 .desktop #library-rows td.actions .btn { margin: 0; height: 28px; padding: 0 9px; font-size: 12px; box-shadow: none; background: var(--panel); }
 .desktop #library-rows td.actions .btn:hover { background: var(--line-strong); }

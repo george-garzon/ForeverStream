@@ -126,13 +126,13 @@ export class Playlist {
 
   /** Take in videos added or lost by a scan, without starting a shuffled rotation over. */
   refresh(playingId?: string): void {
-    const order = this.getOrder();
-    if (this.builtFor !== order || (order !== "shuffle" && order !== "smart-shuffle")) {
+    const order = this.order;
+    if (this.builtFor !== this.buildKey || (order !== "shuffle" && order !== "smart-shuffle")) {
       this.rebuild(playingId ?? this.state.current?.id);
       return;
     }
     const inRotation = new Set(this.state.rotation);
-    for (const item of this.library.playable()) {
+    for (const item of this.pool()) {
       if (inRotation.has(item.id)) continue;
       const left = this.state.rotation.length - this.state.index;
       this.state.rotation.splice(this.state.index + Math.floor(Math.random() * (left + 1)), 0, item.id);

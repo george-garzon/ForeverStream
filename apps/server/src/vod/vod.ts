@@ -316,7 +316,7 @@ export class VodManager {
     const tee = outputs.join("|");
     const args = ["-hide_banner", "-loglevel", "warning", "-nostdin", "-i", srt, "-map", "0:v:0?", "-map", "0:a:0?", "-c", "copy",
       "-tag:v", "7", "-tag:a", "10", "-f", "tee", tee];
-    const child = spawn(this.env.ffmpeg, args, { stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(this.env.ffmpeg, args, { stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
     this.listener = child;
     let rec: VodRecord | null = null;
     let lastErr = "";

@@ -256,11 +256,15 @@ function renderQueue() {
 }
 
 /* ---------- Library ---------- */
-async function loadLibrary() {
+/** Without the sources: reloading those would drop edits that are not saved yet. The timers use this one. */
+async function refreshLibrary() {
   library = await api(ch("/api/library"));
   renderLibrary();
   renderQueue();
   renderStingerOptions();
+}
+async function loadLibrary() {
+  await refreshLibrary();
   loadSources().catch(() => {});
 }
 
@@ -1360,8 +1364,8 @@ async function boot() {
 setInterval(() => { if (!$("#app").hidden && channelId) loadStatus(); }, 5000);
 setInterval(() => { if (!$("#app").hidden && (channels.length > 1 || me?.desktop)) loadChannels().catch(() => {}); }, 15000);
 setInterval(() => { if (!$("#app").hidden) renderStatus(); }, 1000);
-setInterval(() => { if (!$("#app").hidden && (library.scanning || library.jobs.some((j) => j.status === "running"))) loadLibrary(); }, 4000);
+setInterval(() => { if (!$("#app").hidden && (library.scanning || library.jobs.some((j) => j.status === "running"))) refreshLibrary().catch(() => {}); }, 4000);
 // The desktop app adds new recordings by itself. Keep the open list current.
-setInterval(() => { if (me?.desktop && !$('[data-panel="library"]').hidden) loadLibrary().catch(() => {}); }, 30000);
+setInterval(() => { if (me?.desktop && !$('[data-panel="library"]').hidden) refreshLibrary().catch(() => {}); }, 30000);
 
 boot().catch(() => showLogin());
