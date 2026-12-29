@@ -20,6 +20,8 @@ interface PlaylistState {
   queue: string[];
   recent: string[];
   current: { id: string; positionSec: number } | null;
+  /** The order and schedule block the rotation was made for. Saved, so a restart carries on in it. */
+  builtFor: string | null;
 }
 
 /**
@@ -27,9 +29,8 @@ interface PlaylistState {
  * The rotation is rebuilt when it runs out (that is the loop) or when the order setting changes.
  */
 export class Playlist {
-  private state: PlaylistState = { rotation: [], index: 0, queue: [], recent: [], current: null };
+  private state: PlaylistState = { rotation: [], index: 0, queue: [], recent: [], current: null, builtFor: null };
   private file: string;
-  private builtFor: string | null = null;
   /** A schedule block on air: only its videos play, in its own order. */
   private block: { key: string; filter: (i: LibraryItem) => boolean; order: PlayOrder | null } | null = null;
   voteWinner: string | null = null;
@@ -77,7 +78,8 @@ export class Playlist {
       return;
     }
     this.block = block;
-    this.rebuild();
+    // After a restart the saved rotation may already be this block's.
+    if (this.state.builtFor !== this.buildKey || this.state.rotation.length === 0) this.rebuild();
   }
 
   private get order(): PlayOrder {
@@ -120,14 +122,14 @@ export class Playlist {
     this.state.rotation = ids;
     const at = afterId ? ids.indexOf(afterId) : -1;
     this.state.index = at >= 0 && order !== "shuffle" && order !== "smart-shuffle" ? at + 1 : 0;
-    this.builtFor = this.buildKey;
+    this.state.builtFor = this.buildKey;
     this.persist();
   }
 
   /** Take in videos added or lost by a scan, without starting a shuffled rotation over. */
   refresh(playingId?: string): void {
     const order = this.order;
-    if (this.builtFor !== this.buildKey || (order !== "shuffle" && order !== "smart-shuffle")) {
+    if (this.state.builtFor !== this.buildKey || (order !== "shuffle" && order !== "smart-shuffle")) {
       this.rebuild(playingId ?? this.state.current?.id);
       return;
     }
@@ -141,7 +143,7 @@ export class Playlist {
   }
 
   private ensureRotation(): void {
-    if (this.builtFor !== this.buildKey || this.state.rotation.length === 0) this.rebuild();
+    if (this.state.builtFor !== this.buildKey || this.state.rotation.length === 0) this.rebuild(this.state.current?.id);
   }
 
   private isPlayable(id: string): boolean {

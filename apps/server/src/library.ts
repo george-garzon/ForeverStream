@@ -17,7 +17,9 @@ const RECENT_MS = 48 * 3600_000;
 const SETTLE_MS = 50_000;
 const MISSING = "File not found in the media folder";
 const MISSING_IN_FOLDER = "File not found. If it's on an external drive, check that it's plugged in.";
-const isMissing = (error: string | null) => error === MISSING || error === MISSING_IN_FOLDER;
+/** How ffmpeg says a file or its drive is gone. */
+const NOT_THERE = /No such file or directory|Device not configured/i;
+const isMissing = (error: string | null) => error === MISSING || error === MISSING_IN_FOLDER || NOT_THERE.test(error ?? "");
 
 /** Windows and macOS treat paths that differ only by case as the same file. */
 const pathKey = (p: string) => (process.platform === "linux" ? p : p.toLowerCase());
@@ -612,7 +614,7 @@ export class Library {
     for (const item of this.items) {
       if (!want.has(item.id) || item.enabled === enabled) continue;
       item.enabled = enabled;
-      if (enabled && item.error && item.error !== "File not found in the media folder") item.error = null;
+      if (enabled && item.error && !isMissing(item.error)) item.error = null;
       changed++;
     }
     if (changed) this.save();
@@ -643,7 +645,9 @@ export class Library {
   markError(id: string, message: string): void {
     const item = this.get(id);
     if (!item) return;
-    item.error = message.slice(0, 300);
+    // A drive that went away during playback counts as missing, so the next scan clears it once it's back.
+    const gone = item.source.type === "file" && NOT_THERE.test(message);
+    item.error = gone && item.source.type === "file" ? (path.isAbsolute(item.source.path) ? MISSING_IN_FOLDER : MISSING) : message.slice(0, 300);
     this.save();
   }
 }

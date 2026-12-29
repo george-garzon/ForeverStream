@@ -159,7 +159,7 @@ export function publicStatus(ch: Channel) {
     upNext: next ? { id: next.id, title: next.title, durationSec: next.durationSec } : null,
     vote: community.vote,
     main: community.main ? { ...community.main, url: community.mainUrl, channel: s.twitch.mainChannel } : null,
-    destinations: streamer.enabledDestinations().map((d) => ({ name: d.name, platform: d.platform })),
+    destinations: streamer.destinationHealth(),
     serverTime: new Date().toISOString(),
   };
 }
@@ -324,7 +324,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
       }
     }
     if (rest === "/clips" || rest.startsWith("/clips/")) return clipsRoute(ch, auth, need, req, res, url, rest.slice("/clips".length));
-    return channelRoute(ch, need, req, res, url, "/api" + rest);
+    return channelRoute(ch, channels, need, req, res, url, "/api" + rest);
   }
   throw new HttpError(404, "Not found");
 }
@@ -381,7 +381,7 @@ async function clipsRoute(ch: Channel, auth: Auth, need: (r: Role) => void, req:
 }
 
 /** Routes for one channel. `p` is the path with /api/channels/:id replaced by /api. */
-async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingMessage, res: ServerResponse, url: URL, p: string): Promise<void> {
+async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Role) => void, req: IncomingMessage, res: ServerResponse, url: URL, p: string): Promise<void> {
   const { settings, library, playlist, streamer, analytics } = ch;
   const method = req.method ?? "GET";
 
@@ -509,7 +509,10 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     if (method === "GET") return send(res, 200, settings.redacted());
     if (method === "PUT") {
       try {
-        settings.update(ch.twitchLogin.protect(await readJson(req)));
+        const body = await readJson(req);
+        if (typeof body.channelName === "string" && !body.channelName.trim()) throw new Error("Give the channel a name");
+        settings.update(ch.twitchLogin.protect(body));
+        if (settings.settings.channelName !== ch.meta.name) channels.rename(ch, settings.settings.channelName);
       } catch (err) {
         throw new HttpError(400, (err as Error).message);
       }
@@ -560,7 +563,7 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
     if (typeof body.enabled !== "boolean") throw new HttpError(400, "enabled must be true or false");
     try {
       const changed = library.setEnabled(body.ids, body.enabled);
-      if (changed) playlist.rebuild(streamer.now?.item.id);
+      if (changed) playlist.rebuild(streamer.now?.item.id ?? playlist.resumePoint?.id);
       return send(res, 200, { changed });
     } catch (err) {
       throw new HttpError(400, (err as Error).message);
@@ -602,12 +605,12 @@ async function channelRoute(ch: Channel, need: (r: Role) => void, req: IncomingM
       const wasPlayable = before.enabled && !before.error;
       const item = library.update(id, body);
       // Renaming must not send the playlist back to the start.
-      if (wasPlayable !== (item.enabled && !item.error) || typeof body.originalDate === "string") playlist.rebuild(streamer.now?.item.id);
+      if (wasPlayable !== (item.enabled && !item.error) || typeof body.originalDate === "string") playlist.rebuild(streamer.now?.item.id ?? playlist.resumePoint?.id);
       return send(res, 200, item);
     }
     if (method === "DELETE") {
       if (!library.remove(id)) throw new HttpError(404, "Not found");
-      playlist.rebuild(streamer.now?.item.id);
+      playlist.rebuild(streamer.now?.item.id ?? playlist.resumePoint?.id);
       return send(res, 200, { ok: true });
     }
   }

@@ -139,6 +139,7 @@ exit 0`);
   assert.equal(args.at(-2), "https://www.twitch.tv/myname/videos?filter=archives&sort=time");
   assert.equal(args.at(-3), "--", "the link comes after --, so it can't be read as an option");
   assert.ok(args.includes("--download-archive"));
+  assert.equal(args[args.indexOf("--match-filter") + 1], "!is_live & live_status!=?is_upcoming", "videos without a live status get through");
   assert.equal(args[args.indexOf("--playlist-end") + 1], "5");
   assert.equal(library.items.length, 1, "the .f137 part file is not added");
   assert.equal(library.items[0].source.path, path.join("sync", "my-past-broadcasts", "2024-05-01 First stream [v1].mp4"));
