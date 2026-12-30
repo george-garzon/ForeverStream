@@ -28,6 +28,7 @@ import {
 import { LogoMark } from "./components/Logo";
 import { ClipPlayer } from "./components/ClipPlayer";
 import { KickHome } from "./components/KickHome";
+import { SalesEmail } from "./components/SalesEmail";
 import { SalesForm } from "./components/SalesForm";
 import { MockFrame } from "./components/Device";
 import { LoopVideo } from "./components/LoopVideo";
@@ -37,7 +38,7 @@ import { Shot } from "./components/Shot";
 import { Sky } from "./components/Sky";
 import { TwitchChat } from "./components/TwitchChat";
 import { alertsChat, heroChat } from "./chat-lines";
-import { HOSTED, REPO_URL } from "./site";
+import { HOSTED, REPO_URL, SALES_FORM_OPEN } from "./site";
 
 const CLIP = "ShySavoryWerewolfTTours-gtkYnILCafbYWyMJ";
 /** Video files supplied by the clip owners. Without them the page falls back to the Twitch and YouTube players. */
@@ -527,7 +528,7 @@ export default function Home() {
                 ))}
               </ul>
             </div>
-            <div className="stage sales-stage"><SalesForm /></div>
+            <div className="stage sales-stage">{SALES_FORM_OPEN ? <SalesForm /> : <SalesEmail />}</div>
           </div>
         </section>
       )}

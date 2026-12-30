@@ -446,6 +446,10 @@ code.inline { font-family: var(--mono); font-size: 0.875em; padding: 2px 6px; bo
 .picks input:checked + span { background: var(--tone-wash); color: var(--tone-ink); box-shadow: inset 0 0 0 1.5px var(--tone-accent); }
 .picks input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 .btn:disabled { opacity: 0.6; cursor: default; }
+.sales-email h3 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.04; letter-spacing: -0.03em; }
+.sales-email .checks { margin: 0; }
+.sales-email em { font-family: var(--serif); }
+.sales-email p { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .sales-sent { padding: 72px 28px; gap: 12px; text-align: center; }
 .sales-sent h3 { margin: 0; font-weight: 400; font-size: 34px; line-height: 1.04; letter-spacing: -0.03em; }
 .sales-sent em { font-family: var(--serif); }

@@ -16,8 +16,7 @@ ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /repo/apps/web/.next/standalone ./
 COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build /repo/apps/web/public ./apps/web/public
-# Website accounts live here: mount a volume so they survive deploys.
+# Website accounts live here. No volume is declared: mount one at /data if they must survive deploys.
 ENV DATA_DIR=/data
-VOLUME /data
 EXPOSE 3000
 CMD ["node", "apps/web/server.js"]

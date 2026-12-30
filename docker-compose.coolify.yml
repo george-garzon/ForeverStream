@@ -20,18 +20,16 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOSTNAME=0.0.0.0
+      # Website accounts. No volume for now, so they are lost whenever the container is replaced (each deploy).
       - DATA_DIR=/data
-      # Mail for account sign-in codes and the sales form. Without SMTP_URL, sign-in codes can't be sent in production.
+      # Mail for the inquiry form. Not needed yet: the site shows an email address until SALES_FORM_OPEN is true in apps/web/app/site.ts.
       - SMTP_URL=${SMTP_URL:-}
       - MAIL_FROM=${MAIL_FROM:-}
-      - SALES_EMAIL=${SALES_EMAIL:-}
+      - SALES_EMAIL=${SALES_EMAIL:-george.garzon@outlook.com}
       # Set to true if you serve the site over HTTPS without a proxy that sends X-Forwarded-Proto.
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
       # Optional: this account sees the sample hosted dashboard.
       - HOSTED_PREVIEW_EMAIL=${HOSTED_PREVIEW_EMAIL:-}
-    volumes:
-      # Website accounts. Kept across deploys.
-      - web-data:/data
     expose:
       - "3000"
     healthcheck:
@@ -40,6 +38,3 @@ services:
       timeout: 5s
       retries: 3
       start_period: 20s
-
-volumes:
-  web-data:

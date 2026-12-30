@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Wordmark } from "./Logo";
 import { IconGitHub } from "./Icons";
 import { ThemeToggle } from "./ThemeToggle";
-import { REPO_URL } from "../site";
+import { ACCOUNTS_OPEN, REPO_URL } from "../site";
 
 const links = [
   { href: "/#features", label: "Features" },
@@ -50,7 +50,7 @@ export function Nav({ hosted }: { hosted: boolean }) {
           ) : (
             <>
               <a className="btn btn-secondary btn-sm" href="/login">Log in</a>
-              <a className="btn btn-dark btn-sm" href="/register">Register</a>
+              {ACCOUNTS_OPEN && <a className="btn btn-dark btn-sm" href="/register">Register</a>}
             </>
           )}
         </div>
