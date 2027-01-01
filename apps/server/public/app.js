@@ -160,6 +160,14 @@ $("#logout").addEventListener("click", async () => {
 
 const RANK = { viewer: 0, editor: 1, owner: 2 };
 const can = (role) => me && RANK[me.role] >= RANK[role];
+/** Feature switches from the server (FEATURE_<NAME>). An older server sends none, and then everything is on. */
+const on = (feature) => me?.features?.[feature] !== false;
+/** Hides what belongs to a switched-off feature. data-feature lists names; the element shows while any of them is on. */
+function applyFeatures() {
+  for (const n of $$("[data-feature]")) n.toggleAttribute("data-off", !n.dataset.feature.split(" ").some(on));
+  // Don't leave a tab open that is now gone.
+  if ($('.tabs [aria-selected="true"]')?.hasAttribute("data-off")) $('.tabs [data-tab="overview"]').click();
+}
 function applyRole() {
   $$("[data-min-role]").forEach((n) => (n.hidden = !can(n.dataset.minRole)));
   $$("[data-control]").forEach((b) => (b.hidden = !can("editor")));
@@ -177,6 +185,7 @@ function applyRole() {
     $("#library-empty").textContent = "No videos yet. Add a folder with your recordings.";
     $("#auto-start-label").textContent = "Start streaming when ForeverStream opens";
   }
+  applyFeatures();
   showHelp($('.tabs [aria-selected="true"]').dataset.tab);
 }
 
@@ -769,7 +778,7 @@ function renderTwitchLogin(s) {
     );
   } else if (s.account) {
     text.textContent = `Signed in as ${s.account}. Chat, titles and viewer counts use this account. If you sign out, the stream key stays below until you remove it.`;
-    actions.replaceChildren(button("Sign out", "/api/twitch-login", "DELETE"), button("Use another account", "/api/twitch-login", "POST"));
+    actions.replaceChildren(button("Sign out", "/api/twitch-login", "DELETE"), ...(on("TWITCH_LOGIN") ? [button("Use another account", "/api/twitch-login", "POST")] : []));
   } else {
     text.textContent = "Sign in with your rerun account. This fills in your stream key, replacing the one in your first Twitch destination, and turns on chat, titles and viewer counts.";
     actions.replaceChildren(button("Sign in with Twitch", "/api/twitch-login", "POST", "btn btn-primary"));
@@ -1113,6 +1122,7 @@ function barChart(card, points, key, step) {
 }
 
 async function loadAnalytics() {
+  if (!on("ANALYTICS")) return loadMonetization();
   const a = await api(ch(`/api/analytics?range=${range}`));
   const t = a.totals;
   $("#tiles").replaceChildren(
@@ -1122,7 +1132,7 @@ async function loadAnalytics() {
     tile("Videos played", String(t.plays), `${t.restarts} restarts · ${t.errors} reconnects · ${t.alerts} live alerts`),
   );
   $("#viewer-note").hidden = a.hasViewerData;
-  loadMonetization();
+  if (on("MONETIZATION")) loadMonetization();
   $$("[data-chart]").forEach((card) => barChart(card, a.points, card.dataset.chart, a.step));
   $("#top-items").replaceChildren(...(a.topItems.length
     ? a.topItems.map((i) => el("tr", {}, el("td", {}, i.title), el("td", {}, String(i.airHours))))

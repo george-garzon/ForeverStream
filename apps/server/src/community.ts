@@ -1,4 +1,5 @@
 import type { Analytics } from "./analytics.js";
+import { isOn } from "./features.js";
 import type { Settings } from "./config.js";
 import { duration, fill } from "./format.js";
 import type { LibraryItem } from "./library.js";
@@ -54,7 +55,7 @@ export class Community {
   /** (Re)connect when the relevant settings change. */
   configure(): void {
     const t = this.getSettings().twitch;
-    const key = JSON.stringify([t.enabled, t.rerunChannel, t.oauthToken, t.clientId, t.mainChannel]);
+    const key = JSON.stringify([t.enabled, t.rerunChannel, t.oauthToken, t.clientId, t.mainChannel, isOn("CHAT_BOT")]);
     if (key === this.configKey) return;
     this.configKey = key;
     this.chat?.close();
@@ -66,7 +67,8 @@ export class Community {
     if (!t.enabled) return;
 
     if (t.clientId && t.oauthToken) this.helix = new Helix(t.clientId, t.oauthToken);
-    if (t.rerunChannel && t.oauthToken) {
+    // With the chat bot switched off, ForeverStream doesn't join chat at all: no commands, votes, !clip or alerts in chat.
+    if (t.rerunChannel && t.oauthToken && isOn("CHAT_BOT")) {
       this.chat = new TwitchChat(t.rerunChannel, t.oauthToken, t.rerunChannel);
       this.chat.on("message", (m: ChatMessage) => this.onChat(m));
       this.chat.connect();
@@ -102,7 +104,7 @@ export class Community {
       const status = await this.helix.liveStatus(s.twitch.mainChannel);
       const wasLive = this.main?.live ?? null;
       this.main = status;
-      if (status.live && wasLive === false && s.twitch.liveAlerts) {
+      if (status.live && wasLive === false && s.twitch.liveAlerts && isOn("LIVE_ALERTS")) {
         const msg = fill(s.messages.liveAlert, this.values());
         this.log.info(`Main channel went live: ${status.title}`);
         this.chat?.say(msg);
@@ -141,7 +143,7 @@ export class Community {
 
   private async onItem(item: LibraryItem): Promise<void> {
     const s = this.getSettings();
-    if (this.helix && s.twitch.updateTitle && s.twitch.rerunChannel) {
+    if (this.helix && s.twitch.updateTitle && s.twitch.rerunChannel && isOn("TITLE_UPDATES")) {
       this.helix.setTitle(s.twitch.rerunChannel, fill(s.titleTemplate, { title: item.title, channel: s.channelName }))
         .catch((err) => this.log.warn(`Could not update the stream title: ${(err as Error).message}`));
     }

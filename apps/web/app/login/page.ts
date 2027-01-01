@@ -5,12 +5,12 @@ import type { Metadata } from "next";
 import { currentAccount } from "../accounts";
 import { AuthForm } from "../components/AuthForm";
 import { ComingSoon } from "../components/ComingSoon";
-import { ACCOUNTS_OPEN } from "../site";
+import { isOn } from "../features";
 
 export const metadata: Metadata = { title: "Log in" };
 
 export default async function Page() {
   if (await currentAccount()) redirect("/account");
-  if (!ACCOUNTS_OPEN) return createElement(ComingSoon);
+  if (!isOn("ACCOUNTS")) return createElement(ComingSoon);
   return createElement(AuthForm, { mode: "login" });
 }

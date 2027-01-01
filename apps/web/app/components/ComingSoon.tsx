@@ -1,7 +1,7 @@
 import { IconArrow } from "./Icons";
 import { LogoMark } from "./Logo";
 
-/** Stands in for the login form while ACCOUNTS_OPEN is false. */
+/** Stands in for the login form while the ACCOUNTS feature is switched off (FEATURE_ACCOUNTS). */
 export function ComingSoon() {
   return (
     <div className="auth">

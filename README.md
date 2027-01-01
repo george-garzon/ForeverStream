@@ -26,7 +26,7 @@ Replay your past streams around the clock on a second channel you own. ForeverSt
 - Starts a new broadcast before Twitch's 48-hour limit and resumes the same video. Retries on failures and resumes after a server restart.
 - On air: relay your live stream when you're on and go back to the loop after, schedule blocks that play one folder at set times, and FFmpeg overlays (now playing, countdown to your next live stream, a sponsor image).
 - Optional stinger clip between videos, a rerun label in the stream title, and title updates per video on Twitch.
-- Twitch chat bot (`!now`, `!next`, `!live`, `!vote`, `!skip` for mods), chat voting on the next video, and go-live alerts in chat and Discord when your main channel starts.
+- Twitch chat bot (`!now`, `!next`, `!live`, `!vote`, `!skip` for mods; off by default, see [Feature switches](#feature-switches)), chat voting on the next video, and go-live alerts in chat and Discord when your main channel starts.
 - Automatic sources: pull new videos from your Twitch or YouTube past broadcasts, a YouTube playlist, an S3 folder, or Google Drive and Dropbox through rclone. Pick what plays with filters (date range, source, length, never played) and turn whole filtered sets on or off.
 - VOD uploader: records your own stream from OBS over SRT (with a passphrase) using FFmpeg, relays it on to Twitch or Kick, then makes an MP4 (copied without re-encoding, or normalized to 1080p30) and sends it to YouTube with a playlist (private by default), S3-compatible storage and the 24/7 library. Setup steps are in the self-host guide under "Record and upload your streams".
 - Dashboard with sign-in by emailed one-time code, owner, editor and viewer roles, analytics (uptime, viewers, chat, most aired videos) and a public status feed for the extension.
@@ -94,6 +94,46 @@ Remove `storage` and the page goes offline at once; links to videos already open
 Full setup, settings and API reference: the self-host page of the website (`apps/web/app/self-host/page.tsx`).
 
 How each feature works: the guides at `/docs` on the website (`apps/web/app/docs`). The dashboard has a short version on each tab (`apps/server/public/help.js`); set `DOCS_URL` to the website's address to link them to the full guides. When a feature changes, update both.
+
+## Feature switches
+
+Every feature can be switched off with an environment variable, on the server (dashboard, API and desktop app) and on the website. A feature that is off is hidden in the dashboard, refused by the API (`403` with a message naming the variable) and doesn't run in the background. On the website its section, guide and links are left out, and its pages answer `404`.
+
+- `FEATURE_<NAME>=false` turns one off, `FEATURE_<NAME>=true` turns one on. `on`/`off`, `yes`/`no` and `1`/`0` work too; empty keeps the default.
+- `FEATURES_OFF=CHAT_BOT,AUTO_CLIPS` and `FEATURES_ON=...` switch several at once. `FEATURE_<NAME>` wins over both lists.
+- The server reads them when it starts, the website when it serves a page, so a restart is enough and nothing needs rebuilding. A static export of the website keeps what was set when it was built.
+
+| Name | Default | What it covers |
+|---|---|---|
+| `LIBRARY_LINKS` | on | Adding videos by link, and importing past broadcasts from YouTube or Twitch |
+| `SOURCES` | on | Automatic sources: past broadcasts, playlists, S3, Google Drive and Dropbox |
+| `SCHEDULE` | on | Schedule blocks on the On air tab |
+| `OVERLAYS` | on | Now playing, countdown and image overlays |
+| `LIVE_RELAY` | **off** | Playing your live stream instead of the loop while you're live. Not finished |
+| `CHAT_BOT` | **off** | Twitch chat commands, chat votes and `!clip`. While it's off, ForeverStream doesn't join chat. Not finished |
+| `LIVE_ALERTS` | on | Go-live alerts in Discord, and in chat when the chat bot is on |
+| `TITLE_UPDATES` | on | Setting the Twitch stream title for each video |
+| `TWITCH_LOGIN` | on | The Sign in with Twitch button |
+| `UPLOADS` | on | Recording from OBS and uploading (the Uploads tab) |
+| `ANALYTICS` | on | The Analytics tab |
+| `MONETIZATION` | on | Monetization, in the Analytics tab |
+| `AUTO_CLIPS` | **off** | Auto clips. Still a preview, and it also needs `CLIPPER_URL` |
+| `TEAM` | on | Team accounts on the Team tab |
+| `CHANNELS` | on | Adding, renaming and removing channels |
+| `ACCOUNTS` | **off** | Website only: Log in and Register. Give `DATA_DIR` a disk that survives deploys first |
+| `SALES_FORM` | **off** | Website only: the hosted plan form. Needs `SMTP_URL` and `SALES_EMAIL` |
+| `HOSTED_DASHBOARD` | on | Website only: the `/account` dashboard for hosted customers |
+| `CHANNEL_PAGES` | on | Website only: `/channel/<name>` pages and their editor |
+
+The streaming loop itself, the library and media folders, destinations and stream keys, playback and quality settings, sign-in and logs have no switch and always stay on.
+
+Where to set them:
+
+- **Coolify (website):** Environment Variables tab of the resource, for example `FEATURE_CHAT_BOT` = `false`, then Redeploy. `docker-compose.coolify.yml` passes every switch through, so each one shows up in that tab.
+- **Docker Compose (server):** put them in `apps/server/.env` and run `docker compose up -d`. `apps/server/docker-compose.yml` passes them through.
+- **Without Docker, and the desktop app:** set them in the environment the server or app starts from. The desktop app passes its own environment on to the server.
+
+The lists live in `apps/server/src/features.ts` and `apps/web/app/features.ts`, and a test checks that the two match.
 
 ## Use it responsibly
 

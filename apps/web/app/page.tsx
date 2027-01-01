@@ -38,7 +38,9 @@ import { Shot } from "./components/Shot";
 import { Sky } from "./components/Sky";
 import { TwitchChat } from "./components/TwitchChat";
 import { alertsChat, heroChat } from "./chat-lines";
-import { HOSTED, REPO_URL, SALES_FORM_OPEN } from "./site";
+import { features, type Feature } from "./features";
+import { HOSTED, REPO_URL } from "./site";
+import type { ChatLine } from "./components/TwitchChat";
 
 const CLIP = "ShySavoryWerewolfTTours-gtkYnILCafbYWyMJ";
 /** Video files supplied by the clip owners. Without them the page falls back to the Twitch and YouTube players. */
@@ -50,16 +52,16 @@ const libraryFeatures = [
   { icon: <IconLibrary />, title: "Any video you own.", body: "Drop files in a folder, paste a direct link, or import a past broadcast from YouTube or Twitch." },
   { icon: <IconShuffle />, title: "Your play order.", body: "Oldest to newest, newest first, shuffle, or a weighted shuffle that keeps repeats far apart." },
   { icon: <IconFilm />, title: "Stinger between videos.", body: "Play a short intro clip between every rerun so viewers know a new one is starting." },
-  { icon: <IconClock />, title: "Plan the week.", body: "Play a folder at set times, or bump one video to play next from the dashboard." },
+  { icon: <IconClock />, title: "Plan the week.", body: "Play a folder at set times, or bump one video to play next from the dashboard.", feature: "SCHEDULE" },
   { icon: <IconGauge />, title: "Pick your quality.", body: "Stream your files as they are, or re-encode to 720p30, 1080p30 or 1080p60 with one setting." },
   { icon: <IconLoop />, title: "It never runs dry.", body: "When the library ends, the rotation starts again, reshuffled if you like." },
 ];
 
 const chatFeatures = [
-  { icon: <IconBell />, title: "Go-live alerts.", body: "When your main channel goes live, the 24/7 channel posts in chat and in Discord within a minute." },
-  { icon: <IconChat />, title: "Chat commands.", body: "Viewers type !now, !next or !live and the bot answers with what is playing and where you are." },
-  { icon: <IconVote />, title: "Chat picks what is next.", body: "Open a vote and let viewers choose the next rerun from three options." },
-  { icon: <IconSpark />, title: "Your own wording.", body: "Every bot message is a template you write, with fields for the title, time left and your link." },
+  { icon: <IconBell />, title: "Go-live alerts.", body: "When your main channel goes live, the 24/7 channel posts in chat and in Discord within a minute.", feature: "LIVE_ALERTS" },
+  { icon: <IconChat />, title: "Chat commands.", body: "Viewers type !now, !next or !live and the bot answers with what is playing and where you are.", feature: "CHAT_BOT" },
+  { icon: <IconVote />, title: "Chat picks what is next.", body: "Open a vote and let viewers choose the next rerun from three options.", feature: "CHAT_BOT" },
+  { icon: <IconSpark />, title: "Your own wording.", body: "Every bot message is a template you write, with fields for the title, time left and your link.", feature: "CHAT_BOT" },
 ];
 
 const desktopFeatures = [
@@ -71,7 +73,7 @@ const desktopFeatures = [
 const phoneFeatures = [
   { icon: <IconPlay />, title: "Start, skip or stop.", body: "The controls stay at the bottom of the screen on every page." },
   { icon: <IconNext />, title: "Choose what plays next.", body: "Search your videos, line one up, or take one out of the rotation." },
-  { icon: <IconVote />, title: "See how it is doing.", body: "Time on air, viewers and chat activity, from the last day to the last three months." },
+  { icon: <IconVote />, title: "See how it is doing.", body: "Time on air, viewers and chat activity, from the last day to the last three months.", feature: "ANALYTICS" },
 ];
 
 const stayOnAir = [
@@ -81,7 +83,16 @@ const stayOnAir = [
   { title: "Only what you own.", body: "Built for your own broadcasts and content you have rights to. There are no view bots and no fake viewers." },
 ];
 
+/** A row that belongs to a feature shows only while that feature is switched on. */
+type Row = { feature?: string };
+const shown = <T extends Row>(rows: T[], on: Record<Feature, boolean>) => rows.filter((r) => !r.feature || on[r.feature as Feature]);
+
+/** The demo chat without the bot's answers to commands, for while the chat bot is switched off. Go-live alerts stay. */
+const withoutBot = (lines: ChatLine[]) => lines.filter((l) => !l.text.startsWith("!") && (l.user !== "ForeverBot" || l.announce));
+
 export default function Home() {
+  const f = features();
+  const botChat = (lines: ChatLine[]) => (f.CHAT_BOT ? lines : withoutBot(lines));
   return (
     <>
       {/* ---------- Hero ---------- */}
@@ -123,7 +134,7 @@ export default function Home() {
                 <span className="mock-viewers"><span className="live-dot" /> 1,284</span>
               </div>
             </div>
-            <TwitchChat className="mock-side" lines={heroChat} pace={900} start={16} />
+            <TwitchChat className="mock-side" lines={botChat(heroChat)} pace={900} start={16} />
           </div>
         </MockFrame>
         <p className="hero-credit">
@@ -144,7 +155,7 @@ export default function Home() {
             <p className="guide-link"><a href="/docs/library">How the library works <IconArrow /></a></p>
           </div>
           <ul className="feature-list">
-            {libraryFeatures.map((f) => (
+            {shown(libraryFeatures, f).map((f) => (
               <li key={f.title}>
                 <span className="f-icon">{f.icon}</span>
                 <div>
@@ -158,6 +169,7 @@ export default function Home() {
       </section>
 
       {/* ---------- Chat & alerts ---------- */}
+      {(f.CHAT_BOT || f.LIVE_ALERTS) && (
       <section className="section tone-rose">
         <div className="container split">
           <div className="section-head">
@@ -165,11 +177,11 @@ export default function Home() {
             <h2 className="h-section">When you go live, your rerun channel <em>says so.</em></h2>
             <p className="lede">
               ForeverStream watches your main channel and <span className="hl">sends your night owls to you</span> the
-              moment you start, then keeps chat friendly while you are away.
+              moment you start{f.CHAT_BOT ? ", then keeps chat friendly while you are away" : ""}.
             </p>
             <p className="guide-link"><a href="/docs/chat">How the bot and alerts work <IconArrow /></a></p>
             <ul className="feature-rows">
-              {chatFeatures.map((f) => (
+              {shown(chatFeatures, f).map((f) => (
                 <li key={f.title}>
                   <span className="f-icon">{f.icon}</span>
                   <div>
@@ -181,10 +193,11 @@ export default function Home() {
             </ul>
           </div>
           <div className="stage chat-stage">
-            <TwitchChat className="chat-window" lines={alertsChat} pace={2200} start={11} />
+            <TwitchChat className="chat-window" lines={botChat(alertsChat)} pace={2200} start={11} />
           </div>
         </div>
       </section>
+      )}
 
       {/* ---------- Extension ---------- */}
       <section className="section tone-violet">
@@ -240,29 +253,29 @@ export default function Home() {
               Everyone signs in with a <span className="hl">code sent to their email</span>, no passwords to share, and sees
               the numbers that tell you the channel is working.
             </p>
-            <p className="guide-link"><a href="/docs/team">How roles and channels work <IconArrow /></a></p>
+            {(f.TEAM || f.CHANNELS) && <p className="guide-link"><a href="/docs/team">How roles and channels work <IconArrow /></a></p>}
           </div>
           <div className="grid-2">
-            <div className="card">
+            {f.CHANNELS && <div className="card">
               <div className="card-kicker">Channels</div>
               <h3>Several channels on one server.</h3>
-              <p>Run your gameplay archive and a music channel side by side, each with its own videos, destinations, chat bot and numbers.</p>
-            </div>
+              <p>Run your gameplay archive and a music channel side by side, each with its own videos, destinations{f.CHAT_BOT ? ", chat bot" : ""} and numbers.</p>
+            </div>}
             <div className="card">
               <div className="card-kicker">Sign in</div>
               <h3>Email codes, not passwords.</h3>
               <p>Type your email, get a six-digit code, and you are in. Codes work once and expire in ten minutes.</p>
             </div>
-            <div className="card">
+            {f.ANALYTICS && <div className="card">
               <div className="card-kicker">Analytics</div>
               <h3>Uptime, viewers and chat.</h3>
               <p>Hours on air, average and peak viewers, chat activity and your most aired videos, over a day, a week or three months.</p>
-            </div>
-            <div className="card">
+            </div>}
+            {f.TEAM && <div className="card">
               <div className="card-kicker">Team</div>
               <h3>Several accounts, three roles.</h3>
               <p>Owners manage the team, editors run the library and the stream, and viewers can look without changing anything.</p>
-            </div>
+            </div>}
           </div>
         </div>
       </section>
@@ -313,6 +326,7 @@ export default function Home() {
       </section>
 
       {/* ---------- Auto clips (coming soon) ---------- */}
+      {f.AUTO_CLIPS && (
       <section className="section tone-amber" id="clips">
         <div className="container split">
           <div className="section-head">
@@ -355,6 +369,8 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      )}
 
       {/* ---------- Destinations ---------- */}
       <section className="section tone-slate">
@@ -469,11 +485,18 @@ export default function Home() {
           <div className="plans">
             <div className="plan tone-blue">
               <div className="plan-name">Self-hosted <span className="plan-tag">Everything</span></div>
-              <p>The full server, dashboard, chat bot and extension.</p>
+              <p>The full server, dashboard{f.CHAT_BOT ? ", chat bot" : ""} and extension.</p>
               <div className="plan-price">$0<span>forever</span></div>
               <a className="btn btn-primary" href="/self-host">Install guide</a>
               <ul className="checks">
-                {["Several channels per server", "Unlimited library", "Twitch, YouTube, Kick and custom RTMP", "Go-live alerts and chat bot", "Chat voting and stingers", "Chrome extension"].map((c) => (
+                {[
+                  f.CHANNELS && "Several channels per server",
+                  "Unlimited library",
+                  "Twitch, YouTube, Kick and custom RTMP",
+                  [f.LIVE_ALERTS && "Go-live alerts", f.CHAT_BOT && "chat bot"].filter(Boolean).join(" and ").replace(/^./, (c) => c.toUpperCase()),
+                  f.CHAT_BOT ? "Chat voting and stingers" : "Stingers between videos",
+                  "Chrome extension",
+                ].filter((c): c is string => !!c).map((c) => (
                   <li key={c}><IconCheck width={18} height={18} />{c}</li>
                 ))}
               </ul>
@@ -528,13 +551,13 @@ export default function Home() {
                 ))}
               </ul>
             </div>
-            <div className="stage sales-stage">{SALES_FORM_OPEN ? <SalesForm /> : <SalesEmail />}</div>
+            <div className="stage sales-stage">{f.SALES_FORM ? <SalesForm /> : <SalesEmail />}</div>
           </div>
         </section>
       )}
 
       {/* ---------- Control from anywhere (hosted) ---------- */}
-      {HOSTED && (
+      {HOSTED && f.HOSTED_DASHBOARD && (
         <section className="section tone-sky" id="anywhere">
           <div className="container split flip">
             <div className="stage phone-stage">
@@ -557,7 +580,7 @@ export default function Home() {
                 computer. There is nothing to install.
               </p>
               <ul className="feature-rows">
-                {phoneFeatures.map((f) => (
+                {shown(phoneFeatures, f).map((f) => (
                   <li key={f.title}>
                     <span className="f-icon">{f.icon}</span>
                     <div>

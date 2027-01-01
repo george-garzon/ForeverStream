@@ -22,7 +22,7 @@ services:
       - HOSTNAME=0.0.0.0
       # Website accounts. No volume for now, so they are lost whenever the container is replaced (each deploy).
       - DATA_DIR=/data
-      # Mail for the inquiry form. Not needed yet: the site shows an email address until SALES_FORM_OPEN is true in apps/web/app/site.ts.
+      # Mail for the inquiry form. Not needed yet: the site shows an email address until FEATURE_SALES_FORM is true.
       - SMTP_URL=${SMTP_URL:-}
       - MAIL_FROM=${MAIL_FROM:-}
       - SALES_EMAIL=${SALES_EMAIL:-george.garzon@outlook.com}
@@ -30,6 +30,30 @@ services:
       - COOKIE_SECURE=${COOKIE_SECURE:-false}
       # Optional: this account sees the sample hosted dashboard.
       - HOSTED_PREVIEW_EMAIL=${HOSTED_PREVIEW_EMAIL:-}
+      # Feature switches (README.md, "Feature switches"): true or false, or leave empty for the default. Read when the site starts,
+      # so change them here and redeploy; no rebuild is needed. Each feature that is off is left out of the site.
+      # Off by default: ACCOUNTS, SALES_FORM, CHAT_BOT, LIVE_RELAY, AUTO_CLIPS. FEATURES_OFF and FEATURES_ON take comma-separated names.
+      - FEATURES_OFF=${FEATURES_OFF:-}
+      - FEATURES_ON=${FEATURES_ON:-}
+      - FEATURE_ACCOUNTS=${FEATURE_ACCOUNTS:-}
+      - FEATURE_SALES_FORM=${FEATURE_SALES_FORM:-}
+      - FEATURE_HOSTED_DASHBOARD=${FEATURE_HOSTED_DASHBOARD:-}
+      - FEATURE_CHANNEL_PAGES=${FEATURE_CHANNEL_PAGES:-}
+      - FEATURE_LIBRARY_LINKS=${FEATURE_LIBRARY_LINKS:-}
+      - FEATURE_SOURCES=${FEATURE_SOURCES:-}
+      - FEATURE_SCHEDULE=${FEATURE_SCHEDULE:-}
+      - FEATURE_OVERLAYS=${FEATURE_OVERLAYS:-}
+      - FEATURE_LIVE_RELAY=${FEATURE_LIVE_RELAY:-}
+      - FEATURE_CHAT_BOT=${FEATURE_CHAT_BOT:-}
+      - FEATURE_LIVE_ALERTS=${FEATURE_LIVE_ALERTS:-}
+      - FEATURE_TITLE_UPDATES=${FEATURE_TITLE_UPDATES:-}
+      - FEATURE_TWITCH_LOGIN=${FEATURE_TWITCH_LOGIN:-}
+      - FEATURE_UPLOADS=${FEATURE_UPLOADS:-}
+      - FEATURE_ANALYTICS=${FEATURE_ANALYTICS:-}
+      - FEATURE_MONETIZATION=${FEATURE_MONETIZATION:-}
+      - FEATURE_AUTO_CLIPS=${FEATURE_AUTO_CLIPS:-}
+      - FEATURE_TEAM=${FEATURE_TEAM:-}
+      - FEATURE_CHANNELS=${FEATURE_CHANNELS:-}
     expose:
       - "3000"
     healthcheck:

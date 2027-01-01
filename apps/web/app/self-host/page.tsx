@@ -244,6 +244,8 @@ docker compose --profile clips up -d --build`}</pre>
           <tr><td><code className="inline">DATA_DIR</code></td><td>./data</td><td>Settings, library and playback position.</td></tr>
           <tr><td><code className="inline">MEDIA_DIR</code></td><td>./media</td><td>Holds one folder of videos per channel.</td></tr>
           <tr><td><code className="inline">FFMPEG_PATH</code>, <code className="inline">FFPROBE_PATH</code>, <code className="inline">YTDLP_PATH</code></td><td>on PATH</td><td>Where to find the tools.</td></tr>
+          <tr><td><code className="inline">FEATURE_&lt;NAME&gt;</code></td><td>per feature</td><td>Turns one feature on or off with true or false, for example <code className="inline">FEATURE_CHAT_BOT=true</code>. A feature that is off is hidden in the dashboard and refused by the API. The chat bot, live relay and auto clips are off unless you turn them on. The names are in the <a href={`${REPO_URL}#feature-switches`}>README</a>.</td></tr>
+          <tr><td><code className="inline">FEATURES_OFF</code>, <code className="inline">FEATURES_ON</code></td><td>none</td><td>Several features at once, separated by commas, for example <code className="inline">FEATURES_OFF=SOURCES,UPLOADS</code>. <code className="inline">FEATURE_&lt;NAME&gt;</code> wins over both.</td></tr>
         </tbody>
       </table>
 

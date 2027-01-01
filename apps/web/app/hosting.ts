@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { Account, Action, Channel, First, Library, Plan, Report, Status } from "./hosted";
+import { isOn } from "./features";
 
 /**
  * Lets a signed-in customer run their own hosted ForeverStream server from the website.
@@ -25,7 +26,9 @@ const fail = (status: number, error: string): Answer => ({ status, body: { error
 const OK: Answer = { status: 200, body: { ok: true } };
 
 /** The server that belongs to an account, from DATA_DIR/hosts.json. Read each time, so adding a customer needs no restart. */
+/** The server a hosted customer runs, from hosts.json. None while the HOSTED_DASHBOARD feature is switched off. */
 export function hostFor(email: string): Host | null {
+  if (!isOn("HOSTED_DASHBOARD")) return null;
   const dir = process.env.DATA_DIR || path.join(/* turbopackIgnore: true */ process.cwd(), "data");
   const file = path.join(/* turbopackIgnore: true */ dir, "hosts.json");
   if (!existsSync(file)) return null;

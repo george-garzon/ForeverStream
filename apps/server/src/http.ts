@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import type { Channel, ChannelManager } from "./channels.js";
 import { clipper } from "./clipper.js";
 import type { Env } from "./config.js";
+import { features, isOn, offMessage, type Feature } from "./features.js";
 import { logger, recentLogs } from "./log.js";
 import { monetizationFor, monetizationReport } from "./monetization/index.js";
 import type { Mailer } from "./mailer.js";
@@ -38,6 +39,12 @@ interface Auth {
 }
 
 const COOKIE = "fs_session";
+
+/** Refuses a request for a feature that is switched off (see features.ts). */
+function requireOn(...keys: Feature[]): void {
+  const off = keys.find((k) => !isOn(k));
+  if (off) throw new HttpError(403, offMessage(off));
+}
 
 class HttpError extends Error {
   constructor(public status: number, message: string) {
@@ -159,7 +166,7 @@ export function publicStatus(ch: Channel) {
       : null,
     loading: streamer.loading ? { title: streamer.loading.title } : null,
     upNext: next ? { id: next.id, title: next.title, durationSec: next.durationSec } : null,
-    vote: community.vote,
+    vote: isOn("CHAT_BOT") ? community.vote : null,
     main: community.main ? { ...community.main, url: community.mainUrl, channel: s.twitch.mainChannel } : null,
     destinations: streamer.destinationHealth(),
     youtubeProblem: streamer.youtubeProblem,
@@ -224,7 +231,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
     return send(res, 200, { user: result.user }, { "Set-Cookie": sessionCookie(req, result.token, 30 * 86400) });
   }
   if (p === "/api/auth/setup" && method === "GET") {
-    return send(res, 200, { hasUsers: users.users.length > 0, mailConfigured: mailer.configured, desktop: ctx.env.desktop });
+    return send(res, 200, { hasUsers: users.users.length > 0, mailConfigured: mailer.configured, desktop: ctx.env.desktop, features: features() });
   }
 
   const auth = authenticate(ctx, req);
@@ -251,6 +258,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
       mailConfigured: mailer.configured,
       desktop: ctx.env.desktop,
       docsUrl: docsUrl(),
+      features: features(),
     });
   }
   const mySession = /^\/api\/me\/sessions\/([a-f0-9]{16})$/.exec(p);
@@ -262,6 +270,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
   // ---------- Team (multiple accounts) ----------
   if (p === "/api/users") {
     need("owner");
+    requireOn("TEAM");
     if (method === "GET") return send(res, 200, { users: users.users });
     if (method === "POST") {
       const body = await readJson(req);
@@ -277,6 +286,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
   const userMatch = /^\/api\/users\/([0-9a-f-]{36})$/.exec(p);
   if (userMatch) {
     need("owner");
+    requireOn("TEAM");
     try {
       if (method === "PATCH") return send(res, 200, users.update(userMatch[1], await readJson(req)));
       if (method === "DELETE") {
@@ -293,6 +303,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
     if (method === "GET") return send(res, 200, { channels: channels.channels.map((ch) => ({ ...channelSummary(ch), viewers: viewersNow(ch) })) });
     if (method === "POST") {
       need("owner");
+      requireOn("CHANNELS");
       const body = await readJson(req);
       try {
         const ch = await channels.create(body.name, body.slug);
@@ -313,6 +324,7 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
     const rest = chMatch[2] ?? "";
     if (rest === "") {
       need("owner");
+      if (method === "PATCH" || method === "DELETE") requireOn("CHANNELS");
       try {
         if (method === "PATCH") {
           channels.rename(ch, (await readJson(req)).name);
@@ -332,6 +344,12 @@ async function route(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: U
   throw new HttpError(404, "Not found");
 }
 
+/** With Sign in with Twitch switched off, the dashboard offers no button. An account already signed in can still sign out. */
+function twitchLoginStatus(ch: Channel) {
+  const s = ch.twitchLogin.status();
+  return isOn("TWITCH_LOGIN") ? s : { ...s, available: !!s.account };
+}
+
 let portsOf: (ch: Channel) => number[] = () => [];
 function channelsPorts(ch: Channel): number[] {
   return portsOf(ch);
@@ -346,6 +364,7 @@ export function docsUrl(raw = process.env.DOCS_URL ?? ""): string | null {
 /** Auto clips: checks the role, adds what the clipper needs to know about the channel's videos, then forwards. */
 async function clipsRoute(ch: Channel, auth: Auth, need: (r: Role) => void, req: IncomingMessage, res: ServerResponse, url: URL, sub: string): Promise<void> {
   const method = req.method ?? "GET";
+  requireOn("AUTO_CLIPS");
   if (!clipper.configured) throw new HttpError(503, "Auto clips isn't set up on this server. See the self-host guide.");
   if (method !== "GET") need("editor");
   const base = `/channels/${ch.meta.id}`;
@@ -391,9 +410,18 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
   // ---------- On air: live relay, schedule, overlays ----------
   if (p === "/api/onair") {
     need("editor");
+    if (!isOn("LIVE_RELAY") && !isOn("SCHEDULE") && !isOn("OVERLAYS")) requireOn("LIVE_RELAY", "SCHEDULE", "OVERLAYS");
     if (method === "PUT") {
       try {
-        ch.onair.update(await readJson(req));
+        // Parts that are switched off keep what they had, so they can't be turned on from here.
+        const body = await readJson(req);
+        const prev = ch.onair.settings;
+        if (body && typeof body === "object") {
+          if (!isOn("LIVE_RELAY")) body.live = prev.live;
+          if (!isOn("SCHEDULE")) body.schedule = prev.schedule;
+          if (!isOn("OVERLAYS")) body.overlays = prev.overlays;
+        }
+        ch.onair.update(body);
       } catch (err) {
         throw new HttpError(400, (err as Error).message);
       }
@@ -413,6 +441,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
   }
 
   // ---------- VOD uploader ----------
+  if (p === "/api/vods" || p.startsWith("/api/vods/")) requireOn("UPLOADS");
   if (p === "/api/vods" && method === "GET") {
     const editor = (() => { try { need("editor"); return true; } catch { return false; } })();
     return send(res, 200, {
@@ -442,6 +471,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
   }
 
   // ---------- Automatic sources ----------
+  if (p === "/api/sources" || p.startsWith("/api/sources/")) requireOn("SOURCES");
   if (p === "/api/sources") {
     need("editor");
     if (method === "GET") return send(res, 200, { sources: ch.sources.redacted() });
@@ -467,6 +497,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
 
   // ---------- Analytics ----------
   if (p === "/api/analytics" && method === "GET") {
+    requireOn("ANALYTICS");
     const range = url.searchParams.get("range") ?? "7d";
     if (!["24h", "7d", "30d", "90d"].includes(range)) throw new HttpError(400, "range must be 24h, 7d, 30d or 90d");
     analytics.flush();
@@ -474,6 +505,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
   }
 
   // ---------- Monetization ----------
+  if (p === "/api/monetization" || p.startsWith("/api/monetization/")) requireOn("MONETIZATION");
   if (p === "/api/monetization" && method === "GET") {
     // Earnings are money, so only owners see them. Progress and the policy check are for everyone.
     const owner = (() => { try { need("owner"); return true; } catch { return false; } })();
@@ -494,6 +526,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
   if (p === "/api/twitch-login") {
     need("editor");
     if (method === "POST") {
+      requireOn("TWITCH_LOGIN");
       try {
         await ch.twitchLogin.begin();
       } catch (err) {
@@ -501,11 +534,11 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
       }
     }
     if (method === "DELETE") await ch.twitchLogin.signOut();
-    if (["GET", "POST", "DELETE"].includes(method)) return send(res, 200, ch.twitchLogin.status());
+    if (["GET", "POST", "DELETE"].includes(method)) return send(res, 200, twitchLoginStatus(ch));
   }
   if (p === "/api/twitch-login/cancel" && method === "POST") {
     ch.twitchLogin.cancel();
-    return send(res, 200, ch.twitchLogin.status());
+    return send(res, 200, twitchLoginStatus(ch));
   }
 
   if (p === "/api/settings") {
@@ -572,6 +605,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
       throw new HttpError(400, (err as Error).message);
     }
   }
+  if ((p === "/api/library/url" || p === "/api/library/import") && method === "POST") requireOn("LIBRARY_LINKS");
   if (p === "/api/library/url" && method === "POST") {
     const body = await readJson(req);
     if (typeof body.url !== "string") throw new HttpError(400, "url is required");
@@ -654,6 +688,7 @@ async function channelRoute(ch: Channel, channels: ChannelManager, need: (r: Rol
     return send(res, 200, publicStatus(ch));
   }
   if (p === "/api/test/discord" && method === "POST") {
+    requireOn("LIVE_ALERTS");
     await ch.community.discord(`Test message from ${settings.settings.channelName} (ForeverStream).`);
     return send(res, 200, { ok: true });
   }

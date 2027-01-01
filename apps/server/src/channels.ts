@@ -4,6 +4,7 @@ import path from "node:path";
 import { Analytics } from "./analytics.js";
 import { clipper } from "./clipper.js";
 import { Community } from "./community.js";
+import { isOn } from "./features.js";
 import { SettingsStore, type Env } from "./config.js";
 import { Library } from "./library.js";
 import { logger } from "./log.js";
@@ -74,7 +75,7 @@ export class Channel {
       if ((destsChanged || outputChanged) && this.streamer.state !== "stopped") void this.streamer.restart("output settings changed", 2);
     });
     this.streamer.on("item", (now: { isStinger: boolean; isLive?: boolean }) => !now.isStinger && !now.isLive && this.analytics.count("plays"));
-    if (clipper.configured) {
+    if (clipper.configured && isOn("AUTO_CLIPS")) {
       this.community.onClip = async (user) => {
         const now = this.streamer.now;
         if (!now) return;
@@ -110,8 +111,9 @@ export class Channel {
   private startServices(): void {
     // Before the recorder starts, so it knows whether to send a copy to the live relay.
     this.onair.start();
-    this.vod.start();
-    this.sources.start();
+    // Switched-off features don't run in the background either.
+    if (isOn("UPLOADS")) this.vod.start();
+    if (isOn("SOURCES")) this.sources.start();
   }
 
   /** Desktop app: pick up new recordings. Also starts a channel whose drive wasn't ready when the app opened. */

@@ -4,7 +4,16 @@ import http from "node:http";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { act, first, hostFor, read } from "../app/hosting.ts";
+import { registerHooks } from "node:module";
+
+// The site's imports leave out file endings, which Next adds.
+registerHooks({
+  resolve(name, context, next) {
+    for (const end of ["", ".ts", ".js"]) try { return next(name + end, context); } catch { /* try the next one */ }
+    return next(name, context);
+  },
+});
+const { act, first, hostFor, read } = await import("../app/hosting.ts");
 
 const VIDEO = "aaaaaaaaaaaa";
 /** A stand-in ForeverStream server that records what it is asked. */

@@ -49,7 +49,9 @@ const websiteSource = (): Source => ({
 });
 
 /** Runs a customer's channels from the website. Everyday controls only: stream keys and settings stay on the server. */
-export function HostedDashboard({ email, sample = false, channelPage = false, first = null }: { email: string; sample?: boolean; channelPage?: boolean; first?: First | null }) {
+/** `analytics` is the ANALYTICS feature switch: while it is off, the Analytics page is left out. */
+export function HostedDashboard({ email, sample = false, channelPage = false, first = null, analytics = true }: { email: string; sample?: boolean; channelPage?: boolean; first?: First | null; analytics?: boolean }) {
+  const pages = PAGES.filter((p) => analytics || p.id !== "analytics");
   const [source] = useState<Source>(() => (sample ? sampleSource() : websiteSource()));
   const [account, setAccount] = useState<Account | null>(first?.account ?? null);
   const [id, setId] = useState("");
@@ -158,7 +160,7 @@ export function HostedDashboard({ email, sample = false, channelPage = false, fi
           {watching !== null && <span className="dash-watching" title={`${number(watching)} watching on Twitch`}>{compact(watching)}</span>}
         </div>
         <nav className="dash-nav" aria-label="Pages">
-          {PAGES.map((p) => <button key={p.id} type="button" aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>{p.icon}{p.label}</button>)}
+          {pages.map((p) => <button key={p.id} type="button" aria-current={page === p.id ? "page" : undefined} onClick={() => setPage(p.id)}>{p.icon}{p.label}</button>)}
         </nav>
         {channel && (
           <section className="dash-dock" aria-label="Stream">

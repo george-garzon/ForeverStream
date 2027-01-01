@@ -1,7 +1,8 @@
 import { Wordmark } from "./Logo";
 import { HOSTED, REPO_URL } from "../site";
 
-export function Footer() {
+/** `clips` is the AUTO_CLIPS feature switch. */
+export function Footer({ clips }: { clips: boolean }) {
   return (
     <footer className="footer">
       <div className="container">
@@ -19,7 +20,7 @@ export function Footer() {
               <li><a href="/#how">How it works</a></li>
               <li><a href="/extension">Chrome extension</a></li>
               {HOSTED && <li><a href="/#hosted">Hosted plan</a></li>}
-              <li><a href="/#clips">Auto clips (coming soon)</a></li>
+              {clips && <li><a href="/#clips">Auto clips (coming soon)</a></li>}
             </ul>
           </div>
           <div>

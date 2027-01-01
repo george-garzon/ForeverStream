@@ -1,14 +1,9 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { GUIDES } from "./guides";
-
-const links = [
-  { href: "/docs", name: "Overview" },
-  ...GUIDES.map((g) => ({ href: `/docs/${g.slug}`, name: g.name })),
-];
-
-export function DocsNav() {
+/** The sidebar. `guides` leaves out the ones about switched-off features. */
+export function DocsNav({ guides }: { guides: { slug: string; name: string }[] }) {
+  const links = [{ href: "/docs", name: "Overview" }, ...guides.map((g) => ({ href: `/docs/${g.slug}`, name: g.name }))];
   const path = usePathname().replace(/\/$/, "");
   return (
     <nav className="docs-nav" aria-label="Documentation">

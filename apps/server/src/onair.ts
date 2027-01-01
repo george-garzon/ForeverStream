@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import path from "node:path";
 import type { Env, PlayOrder, Settings } from "./config.js";
 import type { Library, LibraryItem } from "./library.js";
+import { isOn } from "./features.js";
 import { logger } from "./log.js";
 import type { Playlist } from "./playlist.js";
 import type { Overlay, Streamer } from "./streamer.js";
@@ -316,11 +317,16 @@ export class OnAir {
     return !!this.font;
   }
 
+  /** The live relay runs only when it's ticked and the LIVE_RELAY feature is on. */
+  private get liveOn(): boolean {
+    return this.settings.live.enabled && isOn("LIVE_RELAY");
+  }
+
   private apply(): void {
-    if (this.vod) this.vod.liveFeed = this.settings.live.enabled && this.settings.live.source === "obs" ? this.liveFeedPort : null;
+    if (this.vod) this.vod.liveFeed = this.liveOn && this.settings.live.source === "obs" ? this.liveFeedPort : null;
     if (this.liveTimer) clearInterval(this.liveTimer);
     this.liveTimer = null;
-    if (!this.settings.live.enabled) return;
+    if (!this.liveOn) return;
     // OBS is checked often because it's only a look at the recorder. A link needs yt-dlp, so it's checked less often.
     const every = this.settings.live.source === "obs" ? 3000 : this.settings.live.checkSec * 1000;
     this.liveTimer = setInterval(() => void this.checkLive(), every);
@@ -329,7 +335,7 @@ export class OnAir {
   private tick(): void {
     // Schedule: switch the rotation when the block changes.
     const s = this.settings.schedule;
-    const block = s.enabled ? activeBlock(s.blocks, new Date()) : null;
+    const block = s.enabled && isOn("SCHEDULE") ? activeBlock(s.blocks, new Date()) : null;
     this.block = block;
     const id = block?.id ?? null;
     if (id !== this.lastBlockId) {
@@ -347,7 +353,7 @@ export class OnAir {
     }
     // Countdown text, written every second for ffmpeg to read.
     const cd = this.settings.overlays.countdown;
-    if (cd.enabled) {
+    if (cd.enabled && isOn("OVERLAYS")) {
       const now = new Date();
       const at = nextLive(cd.times, now);
       const show = !this.streamer.isLive && at !== null && at - now.getTime() <= cd.withinHours * 3600_000;
@@ -376,7 +382,7 @@ export class OnAir {
   }
 
   async checkLive(): Promise<void> {
-    if (this.checking || !this.settings.live.enabled) return;
+    if (this.checking || !this.liveOn) return;
     if (this.streamer.state === "stopped") return;
     this.checking = true;
     try {
@@ -390,6 +396,7 @@ export class OnAir {
 
   /** Layers for one producer. Text comes from files, so titles never need escaping and the countdown can tick. */
   overlay(now: { item: LibraryItem; isStinger: boolean; isLive: boolean }, size: { w: number; h: number }): Overlay | null {
+    if (!isOn("OVERLAYS")) return null;
     const o = this.settings.overlays;
     const scale = size.h / 1080;
     const steps: Array<(inp: string, out: string, images: string[]) => string> = [];
