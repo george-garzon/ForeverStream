@@ -10,7 +10,7 @@ export const GUIDES = [
   { slug: "analytics", name: "Analytics and monetization", tone: "blue", blurb: "What each number means, and how far the channel is from earning.", features: ["ANALYTICS", "MONETIZATION"] },
   { slug: "clips", name: "Auto clips", tone: "amber", blurb: "Find moments in past streams and turn them into vertical clips. Preview.", features: ["AUTO_CLIPS"] },
   { slug: "team", name: "Team and channels", tone: "slate", blurb: "Give people the right access and run several channels on one server.", features: ["TEAM", "CHANNELS"] },
-] as const satisfies readonly { slug: string; features: readonly Feature[] }[];
+] as const satisfies readonly { slug: string; name: string; tone: string; blurb: string; features: readonly Feature[] }[];
 
 export type GuideSlug = (typeof GUIDES)[number]["slug"];
 
