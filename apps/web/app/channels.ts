@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { db as accountsDb, type Account } from "./accounts";
 import { bucket, listFiles, readText, signedUrl, storageFor, type StoredFile } from "./storage";
+import { isOn } from "./features";
 
 /**
  * Public channel pages (/channel/<name>) for customers whose video storage we host. The videos are whatever
@@ -74,7 +75,8 @@ function transaction<T>(run: (d: DatabaseSync) => T): T {
 }
 
 /** The account's folder, when we host its storage and the bucket is set up. */
-export const hostedFolder = (account: Pick<Account, "email">) => (bucket() ? storageFor(account.email) : null);
+/** The customer's folder in the hosted bucket. None while the CHANNEL_PAGES feature is switched off, so every channel page and its editor are gone. */
+export const hostedFolder = (account: Pick<Account, "email">) => (isOn("CHANNEL_PAGES") && bucket() ? storageFor(account.email) : null);
 
 const toChannel = (r: Record<string, unknown>): Channel => ({
   accountId: String(r.account_id), slug: String(r.slug), name: String(r.name), about: String(r.about),

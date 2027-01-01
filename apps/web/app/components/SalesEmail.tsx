@@ -12,7 +12,7 @@ const ASK = [
 ];
 const BODY = ["Name:", "Channel link:", "Storage or hours of video:", "Streams to:", "24/7 channels:", "Quality:", "Start:", "", "Anything else:", ""].join("\r\n");
 
-/** Stands in for the hosted plan form while SALES_FORM_OPEN is false. */
+/** Stands in for the hosted plan form while the SALES_FORM feature is switched off (FEATURE_SALES_FORM). */
 export function SalesEmail() {
   return (
     <div className="sales-form sales-email">

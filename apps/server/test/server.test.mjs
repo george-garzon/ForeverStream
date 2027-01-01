@@ -278,12 +278,12 @@ test("time asleep doesn't move the place in a video, and waking up reconnects", 
 // ---------------------------------------------------------------- HTTP: roles, CSRF, channels
 const hasFfmpeg = (() => { try { execFileSync("ffmpeg", ["-version"]); return true; } catch { return false; } })();
 
-async function startServer() {
+async function startServer(extraEnv = {}) {
   const root = tmp("http");
   mkdirSync(path.join(root, "media"), { recursive: true });
   const port = 18000 + Math.floor(Math.random() * 2000);
   const child = spawn(process.execPath, [path.join(dist, "index.js")], {
-    env: { ...process.env, DATA_DIR: path.join(root, "data"), MEDIA_DIR: path.join(root, "media"), ADMIN_TOKEN: "admintoken", PORT: String(port), HOST: "127.0.0.1", ALLOW_FILE_DESTINATIONS: "1" },
+    env: { ...process.env, DATA_DIR: path.join(root, "data"), MEDIA_DIR: path.join(root, "media"), ADMIN_TOKEN: "admintoken", PORT: String(port), HOST: "127.0.0.1", ALLOW_FILE_DESTINATIONS: "1", ...extraEnv },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let out = "";
@@ -310,6 +310,57 @@ async function signIn(srv, email) {
   const res = await srv.call("POST", "/api/auth/verify", { body: { email, code } });
   return res.headers.get("set-cookie").split(";")[0];
 }
+
+test("a switched-off feature is refused by the API, and the dashboard is told which are off", async () => {
+  const srv = await startServer({ FEATURES_OFF: "TEAM,SOURCES,UPLOADS,ANALYTICS,MONETIZATION,LIBRARY_LINKS,CHANNELS,SCHEDULE,OVERLAYS,LIVE_ALERTS" });
+  try {
+    const T = { token: "admintoken" };
+    const me = await srv.call("GET", "/api/me", T);
+    assert.equal(me.data.features.TEAM, false);
+    assert.equal(me.data.features.CHAT_BOT, false, "off by default");
+    assert.equal(me.data.features.LIVE_RELAY, false, "off by default");
+    assert.equal(me.data.features.TWITCH_LOGIN, true);
+    assert.equal((await srv.call("GET", "/api/auth/setup")).data.features.SOURCES, false, "the sign-in page knows too");
+    const { data } = await srv.call("GET", "/api/channels", T);
+    const ch = `/api/channels/${data.channels[0].id}`;
+    const refused = [
+      ["GET", "/api/users"], ["POST", "/api/users", { email: "a@example.com", role: "viewer" }],
+      ["POST", "/api/channels", { name: "Second" }], ["PATCH", ch, { name: "New" }], ["DELETE", ch],
+      ["GET", `${ch}/sources`], ["POST", `${ch}/sources/abc/run`],
+      ["GET", `${ch}/vods`], ["PUT", `${ch}/vods/settings`, {}],
+      ["GET", `${ch}/analytics`], ["GET", `${ch}/monetization`], ["PUT", `${ch}/monetization/inputs`, {}],
+      ["POST", `${ch}/library/url`, { url: "https://example.com/a.mp4" }], ["POST", `${ch}/library/import`, { url: "https://example.com/a" }],
+      ["GET", `${ch}/onair`], ["GET", `${ch}/clips`], ["POST", `${ch}/test/discord`],
+    ];
+    for (const [method, p, body] of refused) {
+      const res = await srv.call(method, p, { ...T, body });
+      assert.equal(res.status, 403, `${method} ${p}`);
+      assert.match(res.data.error, /turned off on this server/, `${method} ${p}`);
+    }
+    // What is still on works as before.
+    assert.equal((await srv.call("GET", `${ch}/library`, T)).status, 200);
+    assert.equal((await srv.call("GET", `${ch}/settings`, T)).status, 200);
+    assert.equal((await srv.call("GET", `${ch}/status`)).data.vote, null);
+  } finally {
+    srv.child.kill();
+  }
+});
+
+test("with only the live relay off, the On air tab works but can't turn the relay on", async () => {
+  const srv = await startServer();
+  try {
+    const T = { token: "admintoken" };
+    const { data } = await srv.call("GET", "/api/channels", T);
+    const ch = `/api/channels/${data.channels[0].id}`;
+    const res = await srv.call("PUT", `${ch}/onair`, { ...T, body: { live: { enabled: true, source: "obs" }, schedule: { enabled: true, blocks: [] } } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.settings.live.enabled, false, "the relay stays off");
+    assert.equal(res.data.settings.schedule.enabled, true, "the schedule still saves");
+    assert.equal((await srv.call("GET", `${ch}/sources`, T)).status, 200, "features that are on by default answer");
+  } finally {
+    srv.child.kill();
+  }
+});
 
 test("every route checks roles, cookie requests need the header, and status leaks no secrets", async () => {
   const srv = await startServer();

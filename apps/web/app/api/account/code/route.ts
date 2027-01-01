@@ -1,13 +1,13 @@
 import nodemailer from "nodemailer";
 import { allowSend, createCode, normalizeEmail, readJson, reply } from "../../../accounts";
-import { ACCOUNTS_OPEN } from "../../../site";
+import { isOn } from "../../../features";
 
 /**
  * Emails a one-time code. Logging in with an unknown address gets an email saying so instead, and the
  * answer here is the same either way, so this can't be used to find out who has an account.
  */
 export async function POST(request: Request) {
-  if (!ACCOUNTS_OPEN) return reply(503, "Accounts are coming soon, so nothing was sent.");
+  if (!isOn("ACCOUNTS")) return reply(503, "Accounts are coming soon, so nothing was sent.");
   const body = await readJson(request);
   if (!body) return reply(400, "The form could not be read.");
   const email = normalizeEmail(body.email);

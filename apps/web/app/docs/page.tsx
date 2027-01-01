@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { IconBroadcast, IconChat, IconClock, IconFilm, IconGauge, IconKey, IconLibrary, IconSpark, IconVote } from "../components/Icons";
 import { SectionLabel } from "../components/SectionLabel";
-import { GUIDES, type GuideSlug } from "./guides";
+import { features } from "../features";
+import { shownGuides, type GuideSlug } from "./guides";
 
 export const metadata: Metadata = {
   title: "Documentation",
@@ -25,7 +26,7 @@ export default function Docs() {
         when you want to do more with it.
       </p>
       <ul className="docs-cards">
-        {GUIDES.map((g) => (
+        {shownGuides(features()).map((g) => (
           <li key={g.slug} className={`tone-${g.tone}`}>
             <a href={`/docs/${g.slug}`}>
               <span className="f-icon">{icons[g.slug]}</span>

@@ -23,6 +23,25 @@ services:
       # Auto clips (optional): set CLIPPER_URL=http://clipper:8090 and a CLIPPER_TOKEN, then start with --profile clips
       CLIPPER_URL: ${CLIPPER_URL:-}
       CLIPPER_TOKEN: ${CLIPPER_TOKEN:-}
+      # Feature switches: true or false, empty for the default. FEATURES_OFF and FEATURES_ON take a comma-separated list.
+      # The chat bot, live relay and auto clips are off unless you turn them on. See "Feature switches" in README.md.
+      FEATURES_OFF: ${FEATURES_OFF:-}
+      FEATURES_ON: ${FEATURES_ON:-}
+      FEATURE_LIBRARY_LINKS: ${FEATURE_LIBRARY_LINKS:-}
+      FEATURE_SOURCES: ${FEATURE_SOURCES:-}
+      FEATURE_SCHEDULE: ${FEATURE_SCHEDULE:-}
+      FEATURE_OVERLAYS: ${FEATURE_OVERLAYS:-}
+      FEATURE_LIVE_RELAY: ${FEATURE_LIVE_RELAY:-}
+      FEATURE_CHAT_BOT: ${FEATURE_CHAT_BOT:-}
+      FEATURE_LIVE_ALERTS: ${FEATURE_LIVE_ALERTS:-}
+      FEATURE_TITLE_UPDATES: ${FEATURE_TITLE_UPDATES:-}
+      FEATURE_TWITCH_LOGIN: ${FEATURE_TWITCH_LOGIN:-}
+      FEATURE_UPLOADS: ${FEATURE_UPLOADS:-}
+      FEATURE_ANALYTICS: ${FEATURE_ANALYTICS:-}
+      FEATURE_MONETIZATION: ${FEATURE_MONETIZATION:-}
+      FEATURE_AUTO_CLIPS: ${FEATURE_AUTO_CLIPS:-}
+      FEATURE_TEAM: ${FEATURE_TEAM:-}
+      FEATURE_CHANNELS: ${FEATURE_CHANNELS:-}
     volumes:
       - ./data:/data
       - ./media:/media

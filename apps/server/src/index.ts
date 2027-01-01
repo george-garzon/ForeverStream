@@ -1,5 +1,6 @@
 import { ChannelManager } from "./channels.js";
 import { loadEnv } from "./config.js";
+import { features } from "./features.js";
 import { startHttp } from "./http.js";
 import { logger } from "./log.js";
 import { Mailer } from "./mailer.js";
@@ -20,6 +21,8 @@ process.on("unhandledRejection", (err) => log.error(`Unhandled error: ${(err as 
 
 async function main(): Promise<void> {
   const env = loadEnv();
+  const off = Object.entries(features()).filter(([, on]) => !on).map(([name]) => name);
+  if (off.length) log.info(`Features switched off: ${off.join(", ")} (set FEATURE_<NAME>=true to turn one on)`);
   const channels = new ChannelManager(env);
   await channels.load();
 

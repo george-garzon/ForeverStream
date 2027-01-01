@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
+import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { SectionLabel } from "../components/SectionLabel";
-import { GUIDES, type GuideSlug } from "./guides";
+import { features } from "../features";
+import { GUIDES, shownGuides, type GuideSlug } from "./guides";
 
 export interface Section {
   id: string;
@@ -25,12 +27,15 @@ export function C({ children }: { children: ReactNode }) {
 export function Guide({ slug, icon, tag, title, lede, sections }: {
   slug: GuideSlug; icon: ReactNode; tag?: string; title: string; lede: ReactNode; sections: Section[];
 }) {
-  const at = GUIDES.findIndex((g) => g.slug === slug);
-  const prev = GUIDES[at - 1];
-  const next = GUIDES[at + 1];
+  // A guide about features that are all switched off isn't there, and the pager skips it.
+  const shown = shownGuides(features());
+  const at = shown.findIndex((g) => g.slug === slug);
+  if (at < 0) notFound();
+  const prev = shown[at - 1];
+  const next = shown[at + 1];
   return (
-    <article className={`doc tone-${GUIDES[at].tone}`}>
-      <SectionLabel icon={icon} tag={tag}>{GUIDES[at].name}</SectionLabel>
+    <article className={`doc tone-${shown[at].tone}`}>
+      <SectionLabel icon={icon} tag={tag}>{shown[at].name}</SectionLabel>
       <h1>{title}</h1>
       <p className="lede">{lede}</p>
       <nav className="docs-toc" aria-label="On this page">

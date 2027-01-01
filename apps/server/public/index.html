@@ -59,13 +59,13 @@
         <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
         <button role="tab" data-tab="library">Library</button>
         <button role="tab" data-tab="destinations" data-min-role="editor">Destinations</button>
-        <button role="tab" data-tab="onair" data-min-role="editor">On air</button>
-        <button role="tab" data-tab="uploads">Uploads</button>
-        <button role="tab" data-tab="analytics">Analytics</button>
-        <button role="tab" data-tab="clips">Clips</button>
+        <button role="tab" data-tab="onair" data-min-role="editor" data-feature="LIVE_RELAY SCHEDULE OVERLAYS">On air</button>
+        <button role="tab" data-tab="uploads" data-feature="UPLOADS">Uploads</button>
+        <button role="tab" data-tab="analytics" data-feature="ANALYTICS MONETIZATION">Analytics</button>
+        <button role="tab" data-tab="clips" data-feature="AUTO_CLIPS">Clips</button>
         <button role="tab" data-tab="settings" data-min-role="editor">Settings</button>
-        <button role="tab" data-tab="channels" data-min-role="owner">Channels</button>
-        <button role="tab" data-tab="team" data-min-role="owner">Team</button>
+        <button role="tab" data-tab="channels" data-min-role="owner" data-feature="CHANNELS">Channels</button>
+        <button role="tab" data-tab="team" data-min-role="owner" data-feature="TEAM">Team</button>
         <button role="tab" data-tab="logs" data-min-role="owner">Logs</button>
         <button role="tab" data-tab="account">Account</button>
       </nav>
@@ -121,7 +121,7 @@
           <p class="kicker">All channels</p>
           <ul class="channel-list" id="all-channels"></ul>
         </div>
-        <div class="card" id="vote-card" hidden>
+        <div class="card" id="vote-card" data-feature="CHAT_BOT" hidden>
           <p class="kicker">Chat vote</p>
           <ul class="vote" id="vote-list"></ul>
         </div>
@@ -146,9 +146,9 @@
               <span class="muted small" id="scan-state" role="status"></span>
             </div>
             <p class="error" id="folder-error" role="alert"></p>
-            <p class="kicker">From a link</p>
+            <p class="kicker" data-feature="LIBRARY_LINKS">From a link</p>
           </div>
-          <form class="row gap wrap-row" id="add-form">
+          <form class="row gap wrap-row" id="add-form" data-feature="LIBRARY_LINKS">
             <input type="url" id="add-url" placeholder="https://… a past broadcast or a direct video link" required />
             <select id="add-mode" aria-label="How to add">
               <option value="import">Download (YouTube, Twitch VOD)</option>
@@ -156,7 +156,7 @@
             </select>
             <button class="btn btn-primary" type="submit">Add</button>
           </form>
-          <p class="muted small">Only add videos you own or have permission to rebroadcast.</p>
+          <p class="muted small" data-feature="LIBRARY_LINKS">Only add videos you own or have permission to rebroadcast.</p>
           <ul class="jobs" id="jobs"></ul>
           <div class="lib-filters" id="lib-filters">
             <label>Search <input type="search" id="f-text" placeholder="Title" /></label>
@@ -196,7 +196,7 @@
           </div>
           <p class="muted" id="library-empty">No videos yet. Copy files into the media folder and press Scan, or add a link above.</p>
         </div>
-        <div class="card" data-min-role="editor">
+        <div class="card" data-min-role="editor" data-feature="SOURCES">
           <div class="row between wrap-row">
             <div>
               <h2>Automatic sources</h2>
@@ -293,32 +293,32 @@
               <label data-twitch-manual>Rerun channel OAuth token <input name="twitch.oauthToken" type="password" autocomplete="off" /><span class="hint">Scopes: chat:read chat:edit channel:manage:broadcast</span></label>
               <label data-twitch-manual>Twitch app Client ID <input name="twitch.clientId" autocomplete="off" /></label>
               <label>Your main channel login <input name="twitch.mainChannel" autocomplete="off" /></label>
-              <label class="check"><input type="checkbox" name="twitch.liveAlerts" /> Post an alert when the main channel goes live</label>
-              <label class="check"><input type="checkbox" name="twitch.commands" /> Answer chat commands</label>
-              <label class="check"><input type="checkbox" name="twitch.updateTitle" /> Update the stream title for each video</label>
-              <label class="check"><input type="checkbox" name="votes.enabled" /> Let chat vote on the next video</label>
-              <label>Vote options <input name="votes.options" type="number" min="2" max="5" /></label>
+              <label class="check" data-feature="LIVE_ALERTS"><input type="checkbox" name="twitch.liveAlerts" /> Post an alert when the main channel goes live</label>
+              <label class="check" data-feature="CHAT_BOT"><input type="checkbox" name="twitch.commands" /> Answer chat commands</label>
+              <label class="check" data-feature="TITLE_UPDATES"><input type="checkbox" name="twitch.updateTitle" /> Update the stream title for each video</label>
+              <label class="check" data-feature="CHAT_BOT"><input type="checkbox" name="votes.enabled" /> Let chat vote on the next video</label>
+              <label data-feature="CHAT_BOT">Vote options <input name="votes.options" type="number" min="2" max="5" /></label>
             </div>
           </div>
-          <div class="card">
+          <div class="card" data-feature="LIVE_ALERTS">
             <h2>Discord</h2>
             <div class="fields">
               <label>Webhook link <input name="discordWebhookUrl" type="password" autocomplete="off" /><span class="hint">Go-live alerts are posted here too</span></label>
               <div><button class="btn btn-sm" type="button" id="test-discord">Send a test message</button></div>
             </div>
           </div>
-          <div class="card">
+          <div class="card" data-feature="CHAT_BOT LIVE_ALERTS">
             <h2>Bot messages</h2>
-            <p class="muted small">Fields: {title} {next} {remaining} {main} {liveUrl} {liveTitle} {liveFor} {options} {leader} {votes}</p>
+            <p class="muted small" data-feature="CHAT_BOT">Fields: {title} {next} {remaining} {main} {liveUrl} {liveTitle} {liveFor} {options} {leader} {votes}</p>
             <div class="fields">
-              <label>Go-live alert <input name="messages.liveAlert" /></label>
-              <label>!now <input name="messages.now" /></label>
-              <label>!next <input name="messages.next" /></label>
-              <label>!live when live <input name="messages.live" /></label>
-              <label>!live when offline <input name="messages.offline" /></label>
-              <label>Vote opens <input name="messages.voteOpen" /></label>
-              <label>Vote counted <input name="messages.voteCounted" /></label>
-              <label>!commands <input name="messages.commands" /></label>
+              <label data-feature="LIVE_ALERTS">Go-live alert <input name="messages.liveAlert" /></label>
+              <label data-feature="CHAT_BOT">!now <input name="messages.now" /></label>
+              <label data-feature="CHAT_BOT">!next <input name="messages.next" /></label>
+              <label data-feature="CHAT_BOT">!live when live <input name="messages.live" /></label>
+              <label data-feature="CHAT_BOT">!live when offline <input name="messages.offline" /></label>
+              <label data-feature="CHAT_BOT">Vote opens <input name="messages.voteOpen" /></label>
+              <label data-feature="CHAT_BOT">Vote counted <input name="messages.voteCounted" /></label>
+              <label data-feature="CHAT_BOT">!commands <input name="messages.commands" /></label>
             </div>
           </div>
           <div class="row gap sticky-save">
@@ -331,7 +331,7 @@
       <!-- On air: live relay, schedule, overlays -->
       <section data-panel="onair" hidden>
         <form id="onair-form" class="stack">
-          <div class="card">
+          <div class="card" data-feature="LIVE_RELAY">
             <h2>Live relay</h2>
             <p class="muted small">When you go live, this channel plays your live stream instead of the loop, then picks the loop up where it left off when you stop.</p>
             <p class="small" id="onair-live-state" role="status"></p>
@@ -348,7 +348,7 @@
               <label>Title while live <input name="live.title" /></label>
             </div>
           </div>
-          <div class="card">
+          <div class="card" data-feature="SCHEDULE">
             <h2>Schedule</h2>
             <p class="muted small" id="onair-schedule-hint">During a block, only videos from its folder play. Outside every block, the whole library plays.</p>
             <label class="check"><input type="checkbox" name="schedule.enabled" /> Use the schedule</label>
@@ -356,7 +356,7 @@
             <div id="block-list" class="stack"></div>
             <div><button class="btn" type="button" id="add-block">Add a block</button></div>
           </div>
-          <div class="card">
+          <div class="card" data-feature="OVERLAYS">
             <h2>Overlays</h2>
             <p class="muted small" id="onair-overlay-hint">Drawn on the video as it plays. Changes show from the next video.</p>
             <div class="fields">
@@ -475,7 +475,7 @@
 
       <!-- Analytics -->
       <section data-panel="analytics" hidden>
-        <div class="row between wrap-row">
+        <div class="row between wrap-row" data-feature="ANALYTICS">
           <h2>Analytics</h2>
           <div class="segmented" role="group" aria-label="Time range">
             <button data-range="24h">24 hours</button>
@@ -484,15 +484,15 @@
             <button data-range="90d">90 days</button>
           </div>
         </div>
-        <div class="tiles" id="tiles"></div>
-        <p class="muted small" id="viewer-note" hidden>Viewer numbers need Twitch connected in Settings. They're sampled once a minute from the rerun channel.</p>
-        <div class="grid-2">
+        <div class="tiles" id="tiles" data-feature="ANALYTICS"></div>
+        <p class="muted small" id="viewer-note" data-feature="ANALYTICS" hidden>Viewer numbers need Twitch connected in Settings. They're sampled once a minute from the rerun channel.</p>
+        <div class="grid-2" data-feature="ANALYTICS">
           <div class="card chart-card" data-chart="onAirHours" data-label="Hours on air"></div>
           <div class="card chart-card" data-chart="avgViewers" data-label="Average viewers"></div>
           <div class="card chart-card" data-chart="peakViewers" data-label="Peak viewers"></div>
           <div class="card chart-card" data-chart="chatMessages" data-label="Chat messages"></div>
         </div>
-        <div class="card">
+        <div class="card" data-feature="ANALYTICS">
           <h3>Most aired videos</h3>
           <div class="table-wrap">
             <table>
@@ -503,32 +503,32 @@
         </div>
 
         <!-- Monetization -->
-        <div class="row between wrap-row spaced-h">
+        <div class="row between wrap-row spaced-h" data-feature="MONETIZATION">
           <div>
             <h2>Monetization</h2>
             <p class="muted small" id="money-sub">Where this channel stands on each platform's rules for earning.</p>
           </div>
           <button class="btn btn-sm" id="money-refresh" type="button" hidden>Check again</button>
         </div>
-        <div class="card" id="money-empty" hidden>
+        <div class="card" id="money-empty" data-feature="MONETIZATION" hidden>
           <p class="muted">Add a Twitch, YouTube or Kick destination in Settings to see where this channel stands.</p>
         </div>
-        <div class="card" id="money-policy-card" hidden>
+        <div class="card" id="money-policy-card" data-feature="MONETIZATION" hidden>
           <h3>Rules for reruns</h3>
           <p class="muted small">Each platform's rules for pre-recorded and repeated content, checked against this channel's setup.</p>
           <ul class="money-list" id="money-policy"></ul>
         </div>
-        <div class="card" id="money-progress-card" hidden>
+        <div class="card" id="money-progress-card" data-feature="MONETIZATION" hidden>
           <h3>Progress to earning</h3>
           <p class="muted small" id="money-progress-note"></p>
           <div id="money-progress"></div>
         </div>
-        <div class="card" id="money-earnings-card" hidden>
+        <div class="card" id="money-earnings-card" data-feature="MONETIZATION" hidden>
           <h3>Earnings</h3>
           <p class="muted small">Only what each platform's API shares. Where it shares nothing, this says so.</p>
           <div class="money-grid" id="money-earnings"></div>
         </div>
-        <div class="card" id="money-inputs-card" hidden>
+        <div class="card" id="money-inputs-card" data-feature="MONETIZATION" hidden>
           <h3>Numbers ForeverStream can't read</h3>
           <p class="muted small">Copy these from each platform's dashboard. They fill in the progress bars until an API can give the real number.</p>
           <form id="money-inputs" class="stack-sm"></form>

@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { isOn } from "../../features";
 import { CHANNELS, LIMITS, PLATFORMS, QUALITY, STORAGE, TIMING } from "../../sales";
 
 const WINDOW_MS = 10 * 60_000;
@@ -18,6 +19,7 @@ const reply = (status: number, error?: string) => Response.json(error ? { error 
 
 /** Emails a hosted plan enquiry to SALES_EMAIL. Needs SMTP_URL and SALES_EMAIL; MAIL_FROM is optional. */
 export async function POST(request: Request) {
+  if (!isOn("SALES_FORM")) return Response.json({ error: "The hosted plan form is closed. Email us instead." }, { status: 404 });
   // Asking for JSON keeps other sites from posting here with a plain form.
   if (!request.headers.get("content-type")?.startsWith("application/json")) return reply(415, "Send the form as JSON.");
   const raw = await request.text();

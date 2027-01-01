@@ -10,6 +10,10 @@ import { Library } from "../dist/library.js";
 import { Playlist } from "../dist/playlist.js";
 import { Streamer } from "../dist/streamer.js";
 import { VodManager } from "../dist/vod/vod.js";
+import { setFeatures } from "../dist/features.js";
+
+// The live relay is switched off by default (FEATURE_LIVE_RELAY). These tests are about how it works once it is on.
+setFeatures({ LIVE_RELAY: true, SCHEDULE: true, OVERLAYS: true });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;

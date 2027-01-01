@@ -9,7 +9,7 @@ function Marked({ text, query }: { text: string; query: string }) {
 }
 
 /** Search box for the docs. Results show while you type; the index loads when the box is first used. */
-export function DocsSearch() {
+export function DocsSearch({ hidden = [] }: { hidden?: string[] }) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const loading = useRef(false);
@@ -30,7 +30,9 @@ export function DocsSearch() {
     try {
       const res = await fetch("/docs/search.json");
       if (!res.ok) throw new Error(String(res.status));
-      setIndex(await res.json());
+      // The index is built with the site. Leave out guides whose features are switched off on this one.
+      const entries: SearchEntry[] = await res.json();
+      setIndex(entries.filter((e) => !hidden.some((h) => e.href === h || e.href.startsWith(`${h}#`))));
     } catch {
       setFailed(true);
     } finally {
